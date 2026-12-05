@@ -53,13 +53,24 @@ func (yt *Client) run(ctx context.Context, stage string, ref tldw.ContentRef, ar
 		// Traverse the one requested track because language keys can contain hyphens.
 		args = append([]string{"--print", "video:" + captionClientMarker + "%(requested_subtitles.:.__yt_dlp_client)j", "--no-simulate"}, args...)
 	}
-	output, err := yt.executor.RunWithInput(ctx, input, "yt-dlp", args...)
+	var output []byte
+	var err error
+	var audioTiming *audioTiming
+	if runner, ok := yt.executor.(interface {
+		RunWithStdout(context.Context, io.Reader, io.Writer, string, ...string) ([]byte, error)
+	}); stage == "audio" && span.IsRecording() && ok {
+		audioTiming = newAudioTiming(ctx)
+		output, err = runner.RunWithStdout(ctx, input, audioTiming, "yt-dlp", append(audioTraceArgs(), args...)...)
+	} else {
+		output, err = yt.executor.RunWithInput(ctx, input, "yt-dlp", args...)
+	}
 	if tracePlayer {
 		span.SetAttributes(attribute.String("tldw.caption.player_client", captionPlayerClient(output)))
 	}
+	var reason string
 	if err != nil && span.IsRecording() {
 		detail := failureDiagnostic(err, output)
-		reason := commandDiagnostic(ctx, stage, detail)
+		reason = commandDiagnostic(ctx, stage, detail)
 		span.SetAttributes(attribute.String("error.type", reason))
 		if match := httpStatus.FindStringSubmatch(detail); match != nil {
 			status, _ := strconv.Atoi(match[1])
@@ -72,6 +83,9 @@ func (yt *Client) run(ctx context.Context, stage string, ref tldw.ContentRef, ar
 		span.SetStatus(codes.Error, reason)
 	} else if err == nil {
 		span.SetAttributes(attribute.Int("process.exit.code", 0))
+	}
+	if audioTiming != nil {
+		span.SetAttributes(attribute.Bool("tldw.audio.timing_complete", audioTiming.finish(reason)))
 	}
 	return output, err
 }

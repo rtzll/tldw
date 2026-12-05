@@ -45,6 +45,16 @@ func (r *CommandRunner) Run(ctx context.Context, name string, args ...string) ([
 }
 
 func (r *CommandRunner) RunWithInput(ctx context.Context, input io.Reader, name string, args ...string) ([]byte, error) {
+	return r.run(ctx, input, nil, name, args...)
+}
+
+// RunWithStdout copies stdout to observer as it arrives and still returns the
+// captured output. Stderr remains available on CommandError.
+func (r *CommandRunner) RunWithStdout(ctx context.Context, input io.Reader, observer io.Writer, name string, args ...string) ([]byte, error) {
+	return r.run(ctx, input, observer, name, args...)
+}
+
+func (r *CommandRunner) run(ctx context.Context, input io.Reader, observer io.Writer, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	// A descendant can keep an output pipe open after cancellation.
 	cmd.WaitDelay = 2 * time.Second
@@ -54,6 +64,9 @@ func (r *CommandRunner) RunWithInput(ctx context.Context, input io.Reader, name 
 	cmd.Stdin = input
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
+	if observer != nil {
+		cmd.Stdout = io.MultiWriter(&stdout, observer)
+	}
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return stdout.Bytes(), commandError(ctx, name, stderr.String(), err)

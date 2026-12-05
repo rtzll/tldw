@@ -123,6 +123,7 @@ jq -Rc --arg id "$id" 'fromjson? | select(.trace_id == $id)' "$log"
 | An HTTP arrival and response, with no `tools/call` span | The request reached the listener. Check the HTTP status, route, and any linked MCP trace. Discovery and initialization also stop here. |
 | `yt-dlp.captions` ends with `http.response.status_code = 429` | This subprocess observed the rate limit. Its parent `youtube.fetch` records the attempt and cooldown. |
 | `yt-dlp.captions` ends with `error.type = empty_caption_response` | yt-dlp received no caption bytes. If the first two YouTube downloads both return empty, tldw waits 10 seconds and tries once more in the same call. Each `captions.acquire` span records its attempt number. |
+| `audio.acquire` is slow | Check `yt-dlp.audio.lookup`, `yt-dlp.audio.download`, `ffmpeg.convert`, and `audio.cache.write` for the breakdown. A cache hit reuses the saved MP3. |
 | `youtube.read` has a `cooldown.deferred` event | The remaining cooldown exceeded this request’s wait budget. Follow `links[].trace_id` and `span_id` to the fetch that established the deadline. |
 | A local `span.start` has no matching `span.end` | That stage started. It may still be running, or the process or log may have been interrupted. |
 
@@ -133,6 +134,13 @@ means yt-dlp did not identify a recognized client. Compare this field across
 successful and failed attempts for the same video. A value of `true` for
 `tldw.caption.reused_metadata` means that download used the track from the
 preceding metadata lookup and skipped a second watch-page lookup.
+
+For audio downloads, yt-dlp’s progress markers separate media lookup, transfer,
+and MP3 conversion. The download span records bytes transferred and, where
+available, the media duration and whether the input included video.
+`tldw.audio.timing_complete=false` on `yt-dlp.audio` means the process ended
+before all markers arrived. An open stage closes with
+`tldw.audio.stage_complete=false` in that case.
 
 `just tunnel-launchd-logs --tail` follows the tunnel logs and the local MCP
 trace file when present. If there is no HTTP arrival around a failure, check

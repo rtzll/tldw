@@ -6,16 +6,24 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/rtzll/tldw/internal/telemetry"
 	"github.com/rtzll/tldw/internal/tldw"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
-func usableAudioFile(path string) bool {
+func audioSize(path string) int64 {
 	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+	if err != nil || !info.Mode().IsRegular() {
+		return 0
+	}
+	return info.Size()
 }
 
 // audio downloads and caches the video's audio as MP3.
-func (yt *Client) audio(ctx context.Context, ref tldw.ContentRef) (string, error) {
+func (yt *Client) audio(ctx context.Context, ref tldw.ContentRef) (result string, err error) {
+	ctx, span := telemetry.Start(ctx, "audio.acquire", trace.WithAttributes(attribute.String("tldw.video.id", ref.CacheKey())))
+	defer func() { tldw.EndOperation(span, err) }()
 	if yt.verbose && !yt.quiet {
 		yt.log.Printf("Downloading audio...\n")
 	}
@@ -27,9 +35,11 @@ func (yt *Client) audio(ctx context.Context, ref tldw.ContentRef) (string, error
 	}
 
 	outputFile := filepath.Join(cacheDir, ref.CacheKey()+".mp3")
-	if usableAudioFile(outputFile) {
+	if size := audioSize(outputFile); size > 0 {
+		span.SetAttributes(attribute.String("tldw.cache.result", "hit"), attribute.Int64("tldw.audio.bytes", size))
 		return outputFile, nil
 	}
+	span.SetAttributes(attribute.String("tldw.cache.result", "miss"))
 	workDir, err := os.MkdirTemp(cacheDir, "audio-")
 	if err != nil {
 		return "", fmt.Errorf("creating audio workspace: %w", err)
@@ -74,11 +84,16 @@ func (yt *Client) audio(ctx context.Context, ref tldw.ContentRef) (string, error
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if !usableAudioFile(downloaded) {
+	size := audioSize(downloaded)
+	if size <= 0 {
 		return "", fmt.Errorf("audio download produced no usable file")
 	}
-	if err := os.Rename(downloaded, outputFile); err != nil {
+	_, cacheSpan := telemetry.Start(ctx, "audio.cache.write", trace.WithAttributes(attribute.Int64("tldw.audio.bytes", size)))
+	err = os.Rename(downloaded, outputFile)
+	tldw.EndOperation(cacheSpan, err)
+	if err != nil {
 		return "", fmt.Errorf("caching audio: %w", err)
 	}
+	span.SetAttributes(attribute.Int64("tldw.audio.bytes", size))
 	return outputFile, nil
 }
