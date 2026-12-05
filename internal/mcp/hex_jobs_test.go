@@ -10,6 +10,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rtzll/tldw/internal/store"
 	"github.com/rtzll/tldw/internal/tldw"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 const captionedVideo = "AAAAAAAAA00"
@@ -96,7 +99,9 @@ func TestMCPHexQueuesVideosWithIndependentStages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := NewMCPServer(engine, "test-build", nil, nil)
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	server := NewMCPServer(engine, "test-build", nil, provider.Tracer("test"))
 	ctx, client := connectTestMCPClient(t, server)
 	call := func(ctx context.Context, id string, timestamps bool) (*mcp.CallToolResult, error) {
 		return client.CallTool(ctx, &mcp.CallToolParams{
@@ -194,5 +199,57 @@ func TestMCPHexQueuesVideosWithIndependentStages(t *testing.T) {
 	case id := <-video.downloads:
 		t.Fatalf("duplicate download: %s", id)
 	default:
+	}
+	assertHexJobTrace(t, recorder.Ended(), first)
+}
+
+func assertHexJobTrace(t *testing.T, spans []sdktrace.ReadOnlySpan, videoID string) {
+	t.Helper()
+	var job sdktrace.ReadOnlySpan
+	for _, span := range spans {
+		attrs := attribute.NewSet(span.Attributes()...)
+		if id, _ := attrs.Value("tldw.video.id"); span.Name() == "mcp.hex.job" && id.AsString() == videoID {
+			job = span
+		}
+	}
+	if job == nil {
+		t.Fatal("missing background job span")
+	}
+	pending, pickup, full := 0, 0, 0
+	for _, span := range spans {
+		if span.Name() != "tools/call get_youtube_transcript" {
+			continue
+		}
+		attrs := attribute.NewSet(span.Attributes()...)
+		status, _ := attrs.Value("tldw.transcript.status")
+		if reason, _ := attrs.Value("tldw.transcript.reason"); reason.AsString() == "queue_full" {
+			active, _ := attrs.Value("tldw.hex.jobs.active")
+			if status.AsString() != "unavailable" || active.AsInt64() != maxActiveHexJobs {
+				t.Fatalf("queue-full trace has wrong attributes: %v", attrs.ToSlice())
+			}
+			full++
+		}
+		id, _ := attrs.Value("tldw.video.id")
+		if id.AsString() != videoID {
+			continue
+		}
+		linked := false
+		for _, link := range span.Links() {
+			if link.SpanContext.Equal(job.SpanContext()) {
+				linked = true
+			}
+		}
+		if linked && status.AsString() == "pending" {
+			pending++
+		}
+		if delay, ok := attrs.Value("tldw.hex.pickup_delay_ms"); ok {
+			if !linked || status.AsString() != "ready" || delay.AsFloat64() < 0 {
+				t.Fatalf("invalid job pickup trace: %v", attrs.ToSlice())
+			}
+			pickup++
+		}
+	}
+	if pending != 2 || pickup != 1 || full != 1 {
+		t.Fatalf("linked pending=%d, first pickup=%d, queue full=%d", pending, pickup, full)
 	}
 }

@@ -6,8 +6,10 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/rtzll/tldw/internal/telemetry"
 	"github.com/rtzll/tldw/internal/tldw"
 )
 
@@ -31,10 +33,14 @@ type hexJobs struct {
 }
 
 type hexJob struct {
-	key        string
-	done       chan struct{}
-	transcript *tldw.Transcript
-	err        error
+	key         string
+	done        chan struct{}
+	initiator   trace.SpanID
+	spanContext trace.SpanContext
+	// Closing done publishes the result and its completion time.
+	completedAt time.Time
+	transcript  *tldw.Transcript
+	err         error
 }
 
 func (q *hexJobs) lookup(key string) *hexJob {
@@ -56,7 +62,13 @@ func (q *hexJobs) start(ctx context.Context, engine MCPApplication, ref tldw.Con
 	if q.active >= maxActiveHexJobs {
 		return nil, false, errHexQueueFull
 	}
-	job = &hexJob{key: key, done: make(chan struct{})}
+	initiator := trace.SpanContextFromContext(ctx).SpanID()
+	ctx, span := telemetry.Start(ctx, "mcp.hex.job", trace.WithAttributes(
+		attribute.String("tldw.video.id", key),
+		attribute.Int("tldw.hex.jobs.active", q.active+1),
+		attribute.Int("tldw.hex.jobs.limit", maxActiveHexJobs),
+	))
+	job = &hexJob{key: key, done: make(chan struct{}), initiator: initiator, spanContext: span.SpanContext()}
 	if q.jobs == nil {
 		q.jobs = make(map[string]*hexJob)
 	}
@@ -67,6 +79,8 @@ func (q *hexJobs) start(ctx context.Context, engine MCPApplication, ref tldw.Con
 	go func() {
 		defer q.workers.Done()
 		job.transcript, job.err = engine.Transcript(ctx, ref, tldw.HexOnly)
+		job.completedAt = time.Now()
+		tldw.EndOperation(span, job.err)
 
 		q.mu.Lock()
 		defer q.mu.Unlock()
@@ -85,13 +99,16 @@ func (q *hexJobs) start(ctx context.Context, engine MCPApplication, ref tldw.Con
 	return job, waitInline, nil
 }
 
-// forget lets later requests use the normal caption and transcript cache path.
-func (q *hexJobs) forget(job *hexJob) {
+// forget lets later requests use the normal cache path. Only the first reader
+// of the completed job reports the pickup delay.
+func (q *hexJobs) forget(job *hexJob) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.jobs[job.key] == job {
 		delete(q.jobs, job.key)
+		return true
 	}
+	return false
 }
 
 func (q *hexJobs) wait() {

@@ -271,13 +271,28 @@ func formatMetadata(metadata *tldw.VideoMetadata) (string, mcpMetadataOutput) {
 	return buf.String(), output
 }
 
-func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcpGetTranscriptInput) (*mcp.CallToolResult, mcpCaptionOutput, error) {
+func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcpGetTranscriptInput) (result *mcp.CallToolResult, response mcpCaptionOutput, err error) {
 	var zero mcpCaptionOutput
 	parsed, err := tldw.ParseVideoRef(input.URL)
 	if err != nil {
 		return nil, zero, fmt.Errorf("invalid video URL: %w", err)
 	}
-	trace.SpanFromContext(ctx).SetAttributes(attribute.String("tldw.video.id", parsed.CacheKey()))
+	span := trace.SpanFromContext(ctx)
+	span.SetAttributes(attribute.String("tldw.video.id", parsed.CacheKey()))
+	defer func() {
+		if response.Status != "" {
+			span.SetAttributes(attribute.String("tldw.transcript.status", response.Status))
+		}
+		if response.Source != "" {
+			span.SetAttributes(attribute.String("tldw.transcript.source", response.Source))
+		}
+		if response.Backend != "" {
+			span.SetAttributes(attribute.String("tldw.transcript.backend", response.Backend))
+		}
+		if response.Reason != "" {
+			span.SetAttributes(attribute.String("tldw.transcript.reason", response.Reason))
+		}
+	}()
 	includeTimestamps := input.IncludeTimestamps
 
 	format := tldw.TranscriptRenderFormatPlain
@@ -299,6 +314,8 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 		if request == tldw.CaptionsOrCachedHex && tldw.CanOfferPaidTranscription(err) {
 			job, waitInline, err := s.beginHexJob(lifetime, ctx, parsed)
 			if errors.Is(err, errHexQueueFull) {
+				span.SetAttributes(attribute.Int("tldw.hex.jobs.active", maxActiveHexJobs),
+					attribute.Int("tldw.hex.jobs.limit", maxActiveHexJobs))
 				output := mcpCaptionOutput{
 					mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL()},
 					Status:              "unavailable", Backend: "hex", Reason: "queue_full", RetryAfterSeconds: hexRetryAfterSeconds,
@@ -342,9 +359,19 @@ func (s *MCPServer) hexJobResult(ctx context.Context, ref tldw.ContentRef, input
 		return nil, mcpCaptionOutput{}, err
 	}
 	output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{URL: ref.URL()}, Backend: "hex"}
+	span := trace.SpanFromContext(ctx)
+	if job.spanContext.IsValid() && span.SpanContext().SpanID() != job.initiator {
+		span.AddLink(trace.Link{
+			SpanContext: job.spanContext,
+			Attributes:  []attribute.KeyValue{attribute.String("tldw.link.reason", "hex_job")},
+		})
+	}
 	select {
 	case <-job.done:
-		s.hexJobs.forget(job)
+		observedAt := time.Now()
+		if s.hexJobs.forget(job) {
+			span.SetAttributes(attribute.Float64("tldw.hex.pickup_delay_ms", float64(observedAt.Sub(job.completedAt).Microseconds())/1000))
+		}
 		if job.err != nil {
 			output.Status, output.Reason = "unavailable", "hex_failed"
 			return mcpTextResult(job.err.Error()), output, nil

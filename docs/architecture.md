@@ -93,6 +93,9 @@ per-video cache lock so a pending job can coexist with caption reads for the
 same video. MCP confirms caption absence before admitting background work, and
 repeat calls for the same video share the job. The server context owns accepted
 jobs so a caller deadline ends the wait while downloads and inference continue.
+The `mcp.hex.job` span belongs to the trace that started the job. Follow-up
+tool calls link to that span and record their response status. The first call
+that observes completion records `tldw.hex.pickup_delay_ms`.
 [Hex stages](../internal/tldw/hex.go) · [MCP jobs](../internal/mcp/hex_jobs.go)
 
 ## Tracing
