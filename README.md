@@ -150,6 +150,45 @@ A downloader error includes its exit code and HTTP status when available.
 An unrecognized diagnostic is labeled `process_failed`. The trace omits raw
 command output, full URLs, prompts and transcripts.
 
+#### Read a Hex timing breakdown
+
+Use the YouTube video ID or `x.<post-id>` to print the most recent completed Hex
+job and its MCP calls from the local trace log. Each row shows the span duration
+in milliseconds.
+
+```bash
+video='x.2123846497540489345'
+log="$HOME/Library/Caches/tldw/mcp.log"
+jq -Rsr --arg video "$video" '
+  [split("\n")[] | fromjson? | select(.event? == "span.end")] as $spans
+  | ($spans | map(select(.msg == "mcp.hex.job" and
+      .attributes["tldw.video.id"] == $video)) | last) as $job
+  | if $job == null then "No completed Hex job for \($video)"
+    else
+      ($spans | map(select(.trace_id == $job.trace_id and
+        .span_id == $job.parent_span_id)) | first // $job) as $request
+      | [($request | recurse(.span_id as $parent | $spans[]
+          | select(.trace_id == $job.trace_id and .parent_span_id == $parent))),
+         ($spans[] | select(any(.links[]?;
+          .trace_id == $job.trace_id and .span_id == $job.span_id)))]
+      | sort_by(.start)
+      | (["span", "duration_ms", "status", "bytes", "pickup_delay_ms"],
+         (.[] | select(.msg | test("^(mcp\\.hex\\.job|tools/call |transcript\\.|audio\\.|hex\\.|yt-dlp\\.|ffmpeg\\.)"))
+           | [.msg, .duration_ms,
+              (.attributes["tldw.transcript.status"] // .attributes["error.type"] // .outcome),
+              (.attributes["tldw.audio.download.bytes"] // .attributes["tldw.audio.bytes"] // ""),
+              (.attributes["tldw.hex.pickup_delay_ms"] // "")]))
+      | @tsv
+    end
+' "$log"
+```
+
+`mcp.hex.job` measures server work from admission through completion. Its child
+spans show queue waits and processing. The download row shows transferred bytes,
+and the cache write row shows the size of the saved MP3. `pickup_delay_ms` is the
+time between job completion and the first call that observes it. For tunnel
+transport timing, compare the MCP call timestamps with the tunnel log.
+
 To trace one CLI invocation, set `TLDW_TRACE_LOG` to an append-only JSON lines
 file. This also works as a path override for MCP.
 
