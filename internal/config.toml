@@ -11,7 +11,10 @@ tldr_model = "gpt-6-luna"
 
 # Timeouts
 summary_timeout = "2m"  # Timeout for summary generation
-transcription_timeout = "10m" # Timeout for paid transcription
+transcription_timeout = "10m" # Timeout for each Hex processing stage or for paid transcription
+
+# Optional audio fallback when captions are unavailable.
+# transcription_backend = "hex"
 
 # Verbose mode (enables additional logging)
 verbose = false

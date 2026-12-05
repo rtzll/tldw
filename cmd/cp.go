@@ -30,7 +30,7 @@ var cpCmd = &cobra.Command{
 		if err != nil {
 			return usageError{err}
 		}
-		transcript, err := fetchTranscript(cmd, app, ref)
+		transcript, err := fetchTranscript(cmd, app, config, ref)
 		if err != nil {
 			return err
 		}

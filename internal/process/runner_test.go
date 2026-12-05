@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,38 @@ func TestCommandRunnerPreservesCancellationAndCommandFailure(t *testing.T) {
 	}
 }
 
+func TestCommandRunnerCancellationClosesInheritedOutput(t *testing.T) {
+	t.Setenv("GO_WANT_PROCESS_HELPER", "1")
+	ready := filepath.Join(t.TempDir(), "ready")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := (&processadapter.CommandRunner{}).Run(ctx, os.Args[0], "-test.run=^TestProcessHelper$", "--", "spawn", ready)
+		result <- err
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("child did not inherit subprocess output")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run() error = %v, want context.Canceled", err)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("canceled command waited on child output")
+	}
+}
+
 func TestProcessHelper(t *testing.T) {
 	if os.Getenv("GO_WANT_PROCESS_HELPER") != "1" {
 		return
@@ -63,6 +96,19 @@ func TestProcessHelper(t *testing.T) {
 			os.Exit(3)
 		case "block":
 			time.Sleep(5 * time.Second)
+			os.Exit(0)
+		case "spawn":
+			child := exec.Command(os.Args[0], "-test.run=^TestProcessHelper$", "--", "block")
+			child.Stdout, child.Stderr = os.Stdout, os.Stderr
+			if err := child.Start(); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(os.Args[i+2], nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := child.Wait(); err != nil {
+				t.Fatal(err)
+			}
 			os.Exit(0)
 		}
 	}

@@ -22,7 +22,7 @@ var rootCmd = &cobra.Command{
 	Short: "Too Long; Didn't Watch - YouTube and X video summarizer",
 	Long: `tldw (Too Long; Didn't Watch) summarizes YouTube videos, YouTube playlists, and single-video X posts using AI.
 
-It uses existing captions first and offers paid OpenAI transcription when captions are unavailable.
+It uses existing captions first, with optional Hex and paid OpenAI transcription.
 
 Summaries use GPT-6 Luna (gpt-6-luna) by default.
 
@@ -79,6 +79,9 @@ func loadConfig(cmd *cobra.Command, _ []string) error {
 	config, err = internal.InitConfig(configFile)
 	if err != nil {
 		return fmt.Errorf("initializing configuration: %w", err)
+	}
+	if err := applyTranscriptionBackendFlag(cmd, config); err != nil {
+		return err
 	}
 	if err := internal.EnsureDefaultConfig(config.ConfigDir); err != nil {
 		return fmt.Errorf("ensuring default config: %w", err)

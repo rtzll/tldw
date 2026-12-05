@@ -41,13 +41,10 @@ func runSummary(cmd *cobra.Command, engine *tldw.Engine, config *internal.Config
 	input, diagnostic := cmd.InOrStdin(), cmd.ErrOrStderr()
 	interactive := canPrompt(input, diagnostic, nonInteractive)
 	confirm := confirmationPrompt(ctx, input, diagnostic, interactive)
-	policy := tldw.CaptionsOnly
-	if allowPaidTranscription {
-		policy = tldw.CaptionsThenPaid
-	}
+	policy := fallbackRequest(config, allowPaidTranscription)
 	if ref.IsPlaylist() {
 		request := tldw.PlaylistTranscripts(policy)
-		if interactive && !allowPaidTranscription {
+		if interactive && policy == tldw.CaptionsOnly {
 			request = tldw.PlaylistWithConsent(func(video tldw.ContentRef, metadata *tldw.VideoMetadata) (bool, error) {
 				return confirm(fmt.Sprintf("Video %s: '%s' has no captions. Use paid OpenAI transcription?", video.ID(), metadata.Title))
 			})
@@ -67,7 +64,7 @@ func runSummary(cmd *cobra.Command, engine *tldw.Engine, config *internal.Config
 		return summary.Markdown, nil
 	}
 	markdown, err := summarize(policy, "Processing video...")
-	if !allowPaidTranscription && tldw.CanOfferPaidTranscription(err) {
+	if policy == tldw.CaptionsOnly && tldw.CanOfferPaidTranscription(err) {
 		approved, confirmErr := confirm(fmt.Sprintf("%v. Use paid OpenAI transcription?", err))
 		if confirmErr != nil {
 			return confirmErr

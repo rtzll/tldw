@@ -21,6 +21,7 @@ type Dependencies struct {
 	Video   VideoAdapter
 	Store   VideoStore
 	AI      AIAdapter
+	Hex     AudioTranscriber
 	Prompts PromptBuilder
 	Log     LogSink
 }
@@ -30,13 +31,17 @@ type Engine struct {
 	video          VideoAdapter
 	store          VideoStore
 	ai             AIAdapter
+	hex            AudioTranscriber
 	promptManager  PromptBuilder
 	config         Config
 	log            LogSink
 	metadataCache  map[string]*VideoMetadata
 	metadataMu     sync.RWMutex
 	transcriptWork workGates
+	hexWork        workGates
 	metadataWork   workGates
+	hexDownloads   chan struct{}
+	hexInference   chan struct{}
 }
 
 // NewEngine initializes a fully usable application module.
@@ -64,13 +69,20 @@ func NewEngine(config Config, dependencies Dependencies) (*Engine, error) {
 		video:         dependencies.Video,
 		store:         dependencies.Store,
 		ai:            dependencies.AI,
+		hex:           dependencies.Hex,
 		promptManager: dependencies.Prompts,
 		config:        config,
 		log:           log,
 		metadataCache: make(map[string]*VideoMetadata),
 	}
+	if app.HexEnabled() {
+		app.hexDownloads = make(chan struct{}, 2)
+		app.hexInference = make(chan struct{}, 1)
+	}
 	return app, nil
 }
+
+func (app *Engine) HexEnabled() bool { return app.hex != nil }
 
 // Cache entries are immutable once published. Each caller owns its returned value.
 func (app *Engine) getCachedMetadata(id string) (*VideoMetadata, bool) {

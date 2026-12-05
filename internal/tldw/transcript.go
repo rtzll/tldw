@@ -14,6 +14,7 @@ type TranscriptSource string
 const (
 	TranscriptSourceCaptions          TranscriptSource = "captions"
 	TranscriptSourcePaidTranscription TranscriptSource = "paid_transcription"
+	TranscriptSourceHex               TranscriptSource = "hex"
 )
 
 // TranscriptRenderFormat controls how transcript content is rendered for output.
@@ -55,6 +56,10 @@ func NewCaptionTranscript(id string, track CaptionTrack, text string, segments [
 
 func NewPaidTranscript(id, text string) (*Transcript, error) {
 	return (&Transcript{VideoID: id, source: TranscriptSourcePaidTranscription, text: strings.TrimSpace(text)}).validateContent()
+}
+
+func NewHexTranscript(id, text string) (*Transcript, error) {
+	return (&Transcript{VideoID: id, source: TranscriptSourceHex, text: strings.TrimSpace(text)}).validateContent()
 }
 
 // NewLegacyTranscript preserves content whose origin is unknown, including

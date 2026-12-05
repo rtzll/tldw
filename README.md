@@ -1,7 +1,7 @@
 # tldw - too long; didn't watch
 
 Summarize YouTube videos and playlists or public X posts containing one video using GPT-6 Luna
-by default. Works with existing captions (free) or paid OpenAI transcription (`gpt-transcribe`).
+by default. Uses existing captions, optional Hex transcription, or paid OpenAI transcription (`gpt-transcribe`).
 Includes an MCP server for Claude and other AI assistants and a CLI.
 
 See [docs/architecture.md](docs/architecture.md) for the project structure and
@@ -19,13 +19,29 @@ export OPENAI_API_KEY="your-api-key-here"  # optional: for AI summaries & paid t
 `tldw mcp` accepts YouTube and X video links through its existing tools:
 
 - **`get_youtube_metadata`**: Video metadata and captions status
-- **`get_youtube_transcript`**: Free video captions transcript
+- **`get_youtube_transcript`**: Existing captions or Hex transcription when enabled
 - **`transcribe_video_paid`**: Paid OpenAI transcription
 
 For a transcript or brief, call `get_youtube_transcript` directly. Set
 `include_metadata=true` when you also need the title, channel, chapters, or
 other video details. The same response includes the transcript and available
 metadata. Set `include_timestamps=true` for timestamped caption lines.
+
+To enable Hex, install the [Hex CLI](https://github.com/anomalyco/hex/blob/v3.6.1/docs/cli.md)
+and a speech model on the machine running tldw. Set `transcription_backend = "hex"`
+in `config.toml` or run `tldw mcp --transcription-backend=hex`. For a tunnel, Hex
+runs on the tldw host.
+
+MCP tries captions first and uses Hex for plain text when it confirms captions
+are unavailable. If the response is `pending`, call the same tool with the same
+URL after `retry_after_seconds`. Repeat calls share the in-progress job or use the
+cached transcript. If the queue is full, the tool returns `queue_full` with a retry
+interval. Jobs run for the server’s lifetime. Completed transcripts survive a restart.
+
+The server accepts eight Hex jobs at a time. Two can prepare audio concurrently
+and one can run Hex. Caption lookups and cached results use the normal request
+path. For paid OpenAI transcription, ask for the user’s approval before calling
+`transcribe_video_paid`.
 
 ### Claude Desktop Setup
 
@@ -151,6 +167,7 @@ tldw transcribe "https://youtu.be/tAP1eZYEuKA"
 tldw transcribe "https://x.com/AmpCode/status/2123051353505443912"
 tldw transcribe tAP1eZYEuKA -o transcript.txt  # Save to file
 tldw transcribe tAP1eZYEuKA --timestamps       # Include caption timestamps
+tldw transcribe tAP1eZYEuKA --transcription-backend=hex # Use Hex if captions are unavailable
 tldw transcribe tAP1eZYEuKA --allow-paid-transcription # Use paid transcription if captions are unavailable
 
 # Copy transcript to clipboard
@@ -297,6 +314,7 @@ tldw paths  # Shows config, data, and cache directories
 ```toml
 openai_api_key = "your-key"
 tldr_model = "gpt-6-luna"
+# transcription_backend = "hex" # Enable Hex fallback on this host
 transcription_timeout = "10m"
 prompt = "tldr: {{.Transcript}}"
 ```
@@ -309,5 +327,11 @@ summary prompt.
 ```bash
 export OPENAI_API_KEY="your-key"
 export TLDW_TLDR_MODEL="gpt-6-luna"
+export TLDW_TRANSCRIPTION_BACKEND="hex"
 export TLDW_PROMPT="tldr: {{.Transcript}}"
 ```
+
+`--transcription-backend=off` disables a configured Hex fallback for one
+invocation. `--allow-paid-transcription` explicitly selects OpenAI for the
+fallback on a CLI run. Hex transcription works without an OpenAI API key.
+Summary generation requires a key.

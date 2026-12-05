@@ -20,6 +20,7 @@ type Config struct {
 	TranscriptsDir       string
 	SummaryTimeout       time.Duration
 	TranscriptionTimeout time.Duration
+	TranscriptionBackend string
 	Verbose              bool
 	Quiet                bool
 	OpenAIAPIKey         string
@@ -105,6 +106,7 @@ func InitConfig(configFile string) (*Config, error) {
 	v.SetDefault("transcripts_dir", transcriptsDir)
 	v.SetDefault("summary_timeout", 2*time.Minute)
 	v.SetDefault("transcription_timeout", 10*time.Minute)
+	v.SetDefault("transcription_backend", "")
 	v.SetDefault("verbose", false)
 	v.SetDefault("quiet", false)
 	v.SetDefault("prompt", "") // empty => use default prompt template
@@ -151,6 +153,7 @@ func InitConfig(configFile string) (*Config, error) {
 		TranscriptsDir:       v.GetString("transcripts_dir"),
 		SummaryTimeout:       v.GetDuration("summary_timeout"),
 		TranscriptionTimeout: v.GetDuration("transcription_timeout"),
+		TranscriptionBackend: v.GetString("transcription_backend"),
 		Verbose:              v.GetBool("verbose"),
 		Quiet:                v.GetBool("quiet"),
 		OpenAIAPIKey:         v.GetString("openai_api_key"),

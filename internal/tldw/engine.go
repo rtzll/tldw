@@ -22,6 +22,10 @@ const (
 	// TimestampedTranscript accepts any timed cache entry and rechecks negative
 	// metadata on a miss. Like TimestampedCaptions it never starts paid work.
 	TimestampedTranscript
+	CaptionsThenHex
+	// CaptionsOrCachedHex checks captions and the Hex cache without starting audio work.
+	CaptionsOrCachedHex
+	HexOnly
 )
 
 func (r TranscriptRequest) needsTimestamps() bool {
@@ -69,9 +73,14 @@ type VideoAdapter interface {
 	FetchPlaylist(ctx context.Context, ref ContentRef) (*PlaylistInfo, error)
 }
 
+// AudioTranscriber converts a local audio file to plain text.
+type AudioTranscriber interface {
+	Transcribe(ctx context.Context, audioFile string) (string, error)
+}
+
 // AIAdapter is the seam for paid transcription and summary generation.
 type AIAdapter interface {
-	Transcribe(ctx context.Context, audioFile string) (string, error)
+	AudioTranscriber
 	Summary(ctx context.Context, prompt string) (string, error)
 }
 
@@ -127,6 +136,13 @@ type PlaylistSummaryResult struct {
 // Transcript acquires a canonical transcript through one workflow shared by
 // CLI, MCP, summaries, and playlists.
 func (app *Engine) Transcript(ctx context.Context, ref ContentRef, request TranscriptRequest) (result *Transcript, err error) {
+	if request == CaptionsThenHex {
+		transcript, err := app.Transcript(ctx, ref, CaptionsOrCachedHex)
+		if CanOfferPaidTranscription(err) {
+			return app.Transcript(ctx, ref, HexOnly)
+		}
+		return transcript, err
+	}
 	ctx, span := telemetry.Start(ctx, "transcript.acquire", trace.WithAttributes(attribute.String("tldw.video.id", ref.CacheKey())))
 	defer telemetry.EndSpan(span)
 	defer func() { RecordOperationError(span, err) }()
@@ -137,6 +153,17 @@ func (app *Engine) Transcript(ctx context.Context, ref ContentRef, request Trans
 		return nil, fmt.Errorf("transcript requires a valid video reference")
 	}
 	key := ref.CacheKey()
+	if request == HexOnly {
+		return withVideoWork(ctx, &app.hexWork, key, func() (*Transcript, error) {
+			read := func() (*Transcript, error) { return app.loadOrAcquireTranscript(ctx, ref, request) }
+			if locker, ok := app.store.(interface {
+				WithHexTranscriptLock(context.Context, string, func() (*Transcript, error)) (*Transcript, error)
+			}); ok {
+				return locker.WithHexTranscriptLock(ctx, key, read)
+			}
+			return read()
+		})
+	}
 	return withVideoWork(ctx, &app.transcriptWork, key, func() (*Transcript, error) {
 		read := func() (*Transcript, error) { return app.loadOrAcquireTranscript(ctx, ref, request) }
 		if locker, ok := app.store.(interface {
@@ -165,6 +192,9 @@ func (app *Engine) loadOrAcquireTranscript(ctx context.Context, ref ContentRef, 
 		}
 	}
 	trace.SpanFromContext(ctx).SetAttributes(attribute.String("tldw.cache.result", "miss"))
+	if request == HexOnly {
+		return app.transcribeHexVideo(ctx, ref)
+	}
 	if request == PaidOnly {
 		// An X post URL alone cannot establish whether it contains one video.
 		if ref.IsX() {
@@ -178,7 +208,7 @@ func (app *Engine) loadOrAcquireTranscript(ctx context.Context, ref ContentRef, 
 	if !ref.IsX() {
 		ctx = withYouTubeReadBudget(ctx)
 	}
-	metadata, err := app.resolveMetadataWithPolicy(ctx, ref, request == CaptionsThenPaid || request == TimestampedTranscript)
+	metadata, err := app.resolveMetadataWithPolicy(ctx, ref, request == CaptionsThenPaid || request == CaptionsOrCachedHex || request == TimestampedTranscript)
 	if err != nil {
 		return nil, fmt.Errorf("checking video metadata: %w", err)
 	}
@@ -201,6 +231,10 @@ func (request TranscriptRequest) cacheSources() []TranscriptSource {
 		return []TranscriptSource{TranscriptSourceCaptions}
 	case PaidOnly:
 		return []TranscriptSource{TranscriptSourcePaidTranscription}
+	case HexOnly:
+		return []TranscriptSource{TranscriptSourceHex}
+	case CaptionsOrCachedHex:
+		return []TranscriptSource{TranscriptSourceCaptions, TranscriptSourceHex}
 	case TimestampedTranscript:
 		return []TranscriptSource{TranscriptSourceCaptions, ""}
 	default: // CaptionsThenPaid
@@ -325,7 +359,7 @@ func (app *Engine) CreatePlaylistSummary(ctx context.Context, ref ContentRef, re
 }
 
 func validateTranscriptRequest(request TranscriptRequest) error {
-	if request > TimestampedTranscript {
+	if request > HexOnly {
 		return fmt.Errorf("%w: %d", ErrInvalidTranscriptPolicy, request)
 	}
 	return nil

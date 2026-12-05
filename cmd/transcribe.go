@@ -36,7 +36,7 @@ var transcribeCmd = &cobra.Command{
 			return usageError{err}
 		}
 		return exportResult(cmd, func() ([]byte, error) {
-			transcript, err := fetchTranscript(cmd, app, ref)
+			transcript, err := fetchTranscript(cmd, app, config, ref)
 			return []byte(transcript), err
 		})
 	},

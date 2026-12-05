@@ -45,8 +45,17 @@ func NewFile(dir string) *File {
 
 // WithTranscriptLock coordinates acquisition across independent processes sharing
 // the same store. Lock files are retained so waiters always lock the same inode.
-func (s *File) WithTranscriptLock(ctx context.Context, videoID string, read func() (*tldw.Transcript, error)) (result *tldw.Transcript, err error) {
-	path, err := s.cachePath(videoID, ".lock")
+func (s *File) WithTranscriptLock(ctx context.Context, videoID string, read func() (*tldw.Transcript, error)) (*tldw.Transcript, error) {
+	return s.withTranscriptLock(ctx, videoID, ".lock", read)
+}
+
+// WithHexTranscriptLock allows caption reads while Hex processes the same video.
+func (s *File) WithHexTranscriptLock(ctx context.Context, videoID string, read func() (*tldw.Transcript, error)) (*tldw.Transcript, error) {
+	return s.withTranscriptLock(ctx, videoID, ".hex.lock", read)
+}
+
+func (s *File) withTranscriptLock(ctx context.Context, videoID, suffix string, read func() (*tldw.Transcript, error)) (result *tldw.Transcript, err error) {
+	path, err := s.cachePath(videoID, suffix)
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +79,7 @@ func (s *File) WithTranscriptLock(ctx context.Context, videoID string, read func
 const (
 	captionsSuffix = ".captions.transcript.json"
 	paidSuffix     = ".paid.transcript.json"
+	hexSuffix      = ".hex.transcript.json"
 )
 
 func transcriptSuffix(source tldw.TranscriptSource) (string, error) {
@@ -78,6 +88,8 @@ func transcriptSuffix(source tldw.TranscriptSource) (string, error) {
 		return captionsSuffix, nil
 	case tldw.TranscriptSourcePaidTranscription:
 		return paidSuffix, nil
+	case tldw.TranscriptSourceHex:
+		return hexSuffix, nil
 	case "":
 		return ".transcript.json", nil
 	default:
@@ -111,7 +123,7 @@ func (s *File) LoadTranscript(videoID string, source tldw.TranscriptSource) (*tl
 	}
 	// A .txt alongside a structured record is its compatibility copy. Only a
 	// standalone .txt is eligible as a legacy transcript of unknown origin.
-	for _, suffix := range []string{captionsSuffix, paidSuffix} {
+	for _, suffix := range []string{captionsSuffix, paidSuffix, hexSuffix} {
 		path, err := s.cachePath(videoID, suffix)
 		if err != nil {
 			return nil, err
@@ -385,6 +397,8 @@ func (s *File) loadStructuredTranscript(videoID, suffix string) (*tldw.Transcrip
 		transcript, err = tldw.NewPaidTranscript(videoID, text)
 	case tldw.TranscriptSourceCaptions:
 		transcript, err = tldw.NewCaptionTranscript(videoID, *cached.CaptionTrack, cached.Text, cached.Segments)
+	case tldw.TranscriptSourceHex:
+		transcript, err = tldw.NewHexTranscript(videoID, cached.Text)
 	default:
 		transcript, err = tldw.NewLegacyTranscript(videoID, cached.Text, cached.Segments)
 	}

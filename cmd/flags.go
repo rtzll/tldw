@@ -6,11 +6,39 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/rtzll/tldw/internal"
+	"github.com/rtzll/tldw/internal/tldw"
 )
 
 func addTranscriptionFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("allow-paid-transcription", false, "Use paid OpenAI transcription if captions are unavailable")
 	cmd.Flags().Bool("timestamps", false, "Include timestamps in transcript output when caption timing data is available")
+	addTranscriptionBackendFlag(cmd)
+}
+
+func addTranscriptionBackendFlag(cmd *cobra.Command) {
+	cmd.Flags().String("transcription-backend", "", "Fallback when captions are unavailable (hex or off)")
+}
+
+func applyTranscriptionBackendFlag(cmd *cobra.Command, config *internal.Config) error {
+	if cmd.Flags().Changed("transcription-backend") {
+		config.TranscriptionBackend, _ = cmd.Flags().GetString("transcription-backend")
+	}
+	switch config.TranscriptionBackend {
+	case "", "hex", "off":
+		return nil
+	default:
+		return usageError{fmt.Errorf("unknown transcription backend %q (choose hex or off)", config.TranscriptionBackend)}
+	}
+}
+
+func fallbackRequest(config *internal.Config, allowPaid bool) tldw.TranscriptRequest {
+	if allowPaid {
+		return tldw.CaptionsThenPaid
+	}
+	if config.TranscriptionBackend == "hex" {
+		return tldw.CaptionsThenHex
+	}
+	return tldw.CaptionsOnly
 }
 
 func addOpenAIFlags(cmd *cobra.Command) {

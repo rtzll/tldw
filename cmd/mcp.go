@@ -26,7 +26,7 @@ var mcpCmd = &cobra.Command{
 
 The MCP server provides three video tools:
 - get_youtube_metadata: Extract video metadata as formatted text
-- get_youtube_transcript: Fetch built-in captions
+- get_youtube_transcript: Fetch captions or use Hex when configured
 - transcribe_video_paid: Transcribe audio with OpenAI (paid)
 
 This allows AI assistants to use TL;DW capabilities through the MCP protocol.
@@ -189,6 +189,7 @@ func getClaudeDesktopConfigPath() (string, error) {
 }
 
 func init() {
+	addTranscriptionBackendFlag(mcpCmd)
 	mcpCmd.Flags().String("transport", "stdio", "Transport protocol (stdio or http)")
 	mcpCmd.Flags().String("host", "127.0.0.1", "Host for HTTP transport (only used with --transport=http)")
 	mcpCmd.Flags().Int("port", 8765, "Port for HTTP transport (only used with --transport=http)")

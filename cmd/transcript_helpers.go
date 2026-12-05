@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/rtzll/tldw/internal"
 	"github.com/rtzll/tldw/internal/tldw"
 )
 
@@ -18,24 +19,22 @@ func requestedTranscriptFormat(cmd *cobra.Command) tldw.TranscriptRenderFormat {
 	return tldw.TranscriptRenderFormatPlain
 }
 
-// fetchTranscript retrieves a transcript for the given argument and optionally falls back to paid transcription.
-func fetchTranscript(cmd *cobra.Command, app *tldw.Engine, parsed tldw.ContentRef) (string, error) {
+// fetchTranscript retrieves a transcript with the requested fallback and format.
+func fetchTranscript(cmd *cobra.Command, app *tldw.Engine, config *internal.Config, parsed tldw.ContentRef) (string, error) {
 	format := requestedTranscriptFormat(cmd)
 	timestamps := format == tldw.TranscriptRenderFormatTimestamps
 	allowPaidTranscription, _ := cmd.Flags().GetBool("allow-paid-transcription")
-	policy := tldw.CaptionsOnly
+	policy := fallbackRequest(config, allowPaidTranscription)
 	if timestamps {
 		policy = tldw.TimestampedCaptions
-	} else if allowPaidTranscription {
-		policy = tldw.CaptionsThenPaid
 	}
 	transcript, err := app.Transcript(cmd.Context(), parsed, policy)
 	if err != nil {
 		if errors.Is(err, tldw.ErrCaptionsUnavailable) {
 			if timestamps {
-				return "", fmt.Errorf("%w. For paid plain-text transcription, rerun with --allow-paid-transcription and omit --timestamps", err)
+				return "", fmt.Errorf("%w. For plain-text transcription, omit --timestamps and use --transcription-backend=hex or --allow-paid-transcription", err)
 			}
-			return "", fmt.Errorf("%w. For paid OpenAI transcription, rerun with --allow-paid-transcription", err)
+			return "", fmt.Errorf("%w. Use --transcription-backend=hex or --allow-paid-transcription", err)
 		}
 		if allowPaidTranscription && errors.Is(err, tldw.ErrTranscriptTimestampsUnavailable) {
 			return "", fmt.Errorf("%w. paid transcription produces plain text", err)

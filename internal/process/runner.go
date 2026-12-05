@@ -7,15 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 type Runner interface {
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
-type CommandRunner struct{}
+type CommandRunner struct {
+	// Interrupt gives a command a chance to clean up its child processes.
+	Interrupt bool
+}
 
 // CommandError preserves the command context needed to diagnose a failed
 // external process while still supporting errors.Is and errors.As.
@@ -39,8 +44,13 @@ func (r *CommandRunner) Run(ctx context.Context, name string, args ...string) ([
 	return r.RunWithInput(ctx, nil, name, args...)
 }
 
-func (*CommandRunner) RunWithInput(ctx context.Context, input io.Reader, name string, args ...string) ([]byte, error) {
+func (r *CommandRunner) RunWithInput(ctx context.Context, input io.Reader, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	// A descendant can keep an output pipe open after cancellation.
+	cmd.WaitDelay = 2 * time.Second
+	if r.Interrupt {
+		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	}
 	cmd.Stdin = input
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

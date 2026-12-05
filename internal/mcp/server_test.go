@@ -578,7 +578,7 @@ func connectTestMCPClient(t *testing.T, server *MCPServer) (context.Context, *mc
 	t.Cleanup(cancel)
 
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
-	serverSession, err := server.protocolServer("stdio").Connect(ctx, serverTransport, nil)
+	serverSession, err := server.protocolServer(ctx, "stdio").Connect(ctx, serverTransport, nil)
 	if err != nil {
 		t.Fatalf("server Connect() error = %v", err)
 	}

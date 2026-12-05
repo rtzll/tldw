@@ -26,6 +26,7 @@ type MCPServer struct {
 	log     *slog.Logger
 	tracer  trace.Tracer
 	version string
+	hexJobs *hexJobs
 }
 
 type MCPApplication interface {
@@ -38,6 +39,7 @@ const (
 
 	mcpGetMetadataDescription       = "Get video details such as title, channel, duration, and caption availability for a YouTube video or single-video X post."
 	mcpGetTranscriptDescription     = "Get existing captions for a YouTube video or single-video X post (FREE). Call this tool directly for a transcript or summary. It checks caption availability automatically."
+	mcpHexTranscriptDescription     = "Get a transcript for a YouTube video or single-video X post. Call this first. Checks captions, then uses Hex on the tldw server when captions are unavailable and timestamps are omitted. If status is pending, call this tool again with the same URL after retry_after_seconds. Paid OpenAI transcription is a separate tool and requires user approval."
 	mcpPaidTranscriptionDescription = "Transcribe a YouTube video or single-video X post using OpenAI's gpt-transcribe model (PAID). Requires OPENAI_API_KEY. Use only when captions are unavailable and the user explicitly approves the cost."
 )
 
@@ -78,14 +80,19 @@ type mcpMetadataOutput struct {
 
 type mcpTranscriptOutput struct {
 	URL               string `json:"url" jsonschema:"Requested YouTube video URL or single-video X post URL"`
-	Transcript        string `json:"transcript" jsonschema:"Transcript text"`
-	Source            string `json:"source" jsonschema:"Transcript source (captions for existing captions or paid_transcription for paid OpenAI transcription)"`
+	Transcript        string `json:"transcript,omitempty" jsonschema:"Transcript text when available"`
+	Source            string `json:"source,omitempty" jsonschema:"Transcript source (captions, hex, or paid_transcription)"`
 	IncludeTimestamps bool   `json:"include_timestamps" jsonschema:"Whether timestamps were requested in the transcript text"`
 }
 
 type mcpCaptionOutput struct {
 	mcpTranscriptOutput
-	Metadata *mcpMetadataOutput `json:"metadata,omitempty" jsonschema:"Video details when requested and available"`
+	Metadata          *mcpMetadataOutput `json:"metadata,omitempty" jsonschema:"Video details when requested and available"`
+	Status            string             `json:"status" jsonschema:"Transcript status (ready, pending, unavailable, or approval_required)"`
+	Backend           string             `json:"backend,omitempty" jsonschema:"Backend that transcribed or is transcribing the audio"`
+	Reason            string             `json:"reason,omitempty" jsonschema:"Reason the transcript is unavailable"`
+	RetryAfterSeconds int                `json:"retry_after_seconds,omitempty" jsonschema:"Suggested wait before retrying with the same URL"`
+	NextTool          string             `json:"next_tool,omitempty" jsonschema:"Paid tool to offer for explicit user approval"`
 }
 
 // NewMCPServer creates a new MCP server instance
@@ -96,11 +103,15 @@ func NewMCPServer(engine MCPApplication, version string, logger *slog.Logger, tr
 	if tracer == nil {
 		tracer = noop.NewTracerProvider().Tracer("mcp")
 	}
-	return &MCPServer{engine: engine, version: version, log: logger, tracer: tracer}
+	server := &MCPServer{engine: engine, version: version, log: logger, tracer: tracer}
+	if app, ok := engine.(interface{ HexEnabled() bool }); ok && app.HexEnabled() {
+		server.hexJobs = &hexJobs{}
+	}
+	return server
 }
 
 // Each transport owns its protocol server and its middleware.
-func (s *MCPServer) protocolServer(transport string) *mcp.Server {
+func (s *MCPServer) protocolServer(ctx context.Context, transport string) *mcp.Server {
 	mcpServer := mcp.NewServer(&mcp.Implementation{
 		Name:    "tldw-server",
 		Version: s.version,
@@ -111,10 +122,18 @@ func (s *MCPServer) protocolServer(transport string) *mcp.Server {
 	})
 
 	if transport == "stdio" {
-		mcpServer.AddReceivingMiddleware(serializeStdioToolCalls)
+		mcpServer.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+			serialized := serializeStdioToolCalls(next)
+			return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+				if call, ok := request.(*mcp.CallToolRequest); s.hexJobs != nil && ok && call.Params != nil && call.Params.Name == "get_youtube_transcript" {
+					return next(ctx, method, request)
+				}
+				return serialized(ctx, method, request)
+			}
+		})
 	}
 	mcpServer.AddReceivingMiddleware(traceToolCalls(s.tracer, transport))
-	s.registerTools(mcpServer)
+	s.registerTools(ctx, mcpServer)
 	return mcpServer
 }
 
@@ -143,7 +162,7 @@ func serializeStdioToolCalls(next mcp.MethodHandler) mcp.MethodHandler {
 }
 
 // registerTools registers all available MCP tools
-func (s *MCPServer) registerTools(server *mcp.Server) {
+func (s *MCPServer) registerTools(ctx context.Context, server *mcp.Server) {
 	// get_youtube_metadata tool
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_youtube_metadata",
@@ -151,12 +170,17 @@ func (s *MCPServer) registerTools(server *mcp.Server) {
 		Annotations: mcpToolAnnotations(true),
 	}, s.handleGetMetadata)
 
-	// get_youtube_transcript tool (free - existing captions only)
+	description := mcpGetTranscriptDescription
+	if s.hexJobs != nil {
+		description = mcpHexTranscriptDescription
+	}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_youtube_transcript",
-		Description: mcpGetTranscriptDescription,
+		Description: description,
 		Annotations: mcpToolAnnotations(true),
-	}, s.handleGetTranscript)
+	}, func(callCtx context.Context, _ *mcp.CallToolRequest, input mcpGetTranscriptInput) (*mcp.CallToolResult, mcpCaptionOutput, error) {
+		return s.handleGetTranscript(callCtx, ctx, input)
+	})
 
 	// transcribe_video_paid tool (paid - creates transcript using AI)
 	mcp.AddTool(server, &mcp.Tool{
@@ -247,8 +271,7 @@ func formatMetadata(metadata *tldw.VideoMetadata) (string, mcpMetadataOutput) {
 	return buf.String(), output
 }
 
-// handleGetTranscript implements the get_youtube_transcript tool (free captions only)
-func (s *MCPServer) handleGetTranscript(ctx context.Context, _ *mcp.CallToolRequest, input mcpGetTranscriptInput) (*mcp.CallToolResult, mcpCaptionOutput, error) {
+func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcpGetTranscriptInput) (*mcp.CallToolResult, mcpCaptionOutput, error) {
 	var zero mcpCaptionOutput
 	parsed, err := tldw.ParseVideoRef(input.URL)
 	if err != nil {
@@ -265,14 +288,76 @@ func (s *MCPServer) handleGetTranscript(ctx context.Context, _ *mcp.CallToolRequ
 	request := tldw.CaptionsOnly
 	if includeTimestamps {
 		request = tldw.TimestampedCaptions
+	} else if s.hexJobs != nil {
+		if job := s.hexJobs.lookup(parsed.CacheKey()); job != nil {
+			return s.hexJobResult(ctx, parsed, input, job)
+		}
+		request = tldw.CaptionsOrCachedHex
 	}
 	structured, err := s.engine.Transcript(ctx, parsed, request)
 	if err != nil {
+		if request == tldw.CaptionsOrCachedHex && tldw.CanOfferPaidTranscription(err) {
+			job, waitInline, err := s.beginHexJob(lifetime, ctx, parsed)
+			if errors.Is(err, errHexQueueFull) {
+				output := mcpCaptionOutput{
+					mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL()},
+					Status:              "unavailable", Backend: "hex", Reason: "queue_full", RetryAfterSeconds: hexRetryAfterSeconds,
+				}
+				return mcpTextResult("The Hex queue is full. Retry get_youtube_transcript with the same URL in 15 seconds."), output, nil
+			}
+			if err != nil {
+				return nil, zero, err
+			}
+			if waitInline {
+				timer := time.NewTimer(hexInlineWait)
+				defer timer.Stop()
+				select {
+				case <-job.done:
+				case <-timer.C:
+				case <-ctx.Done():
+					return nil, zero, ctx.Err()
+				}
+			}
+			return s.hexJobResult(ctx, parsed, input, job)
+		}
 		if errors.Is(err, tldw.ErrCaptionsUnavailable) {
-			return nil, zero, fmt.Errorf("%w. Offer transcribe_video_paid for a plain-text transcript (paid) and ask for confirmation first", err)
+			output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL(), IncludeTimestamps: includeTimestamps}}
+			message := fmt.Sprintf("%v. Offer transcribe_video_paid for a plain-text transcript (paid) and ask for confirmation first.", err)
+			output.Status, output.Reason, output.NextTool = "approval_required", "captions_unavailable", "transcribe_video_paid"
+			if includeTimestamps {
+				output.Status, output.Reason, output.NextTool = "unavailable", "timestamps_unavailable", ""
+				message = fmt.Sprintf("%v. Retry with include_timestamps omitted for a plain-text transcript.", err)
+			}
+			result := mcpTextResult(message)
+			result.IsError = true
+			return result, output, nil
 		}
 		return nil, zero, fmt.Errorf("getting transcript: %w", err)
 	}
+	return s.transcriptResult(ctx, parsed, input, format, structured)
+}
+
+func (s *MCPServer) hexJobResult(ctx context.Context, ref tldw.ContentRef, input mcpGetTranscriptInput, job *hexJob) (*mcp.CallToolResult, mcpCaptionOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, mcpCaptionOutput{}, err
+	}
+	output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{URL: ref.URL()}, Backend: "hex"}
+	select {
+	case <-job.done:
+		s.hexJobs.forget(job)
+		if job.err != nil {
+			output.Status, output.Reason = "unavailable", "hex_failed"
+			return mcpTextResult(job.err.Error()), output, nil
+		}
+		return s.transcriptResult(ctx, ref, input, tldw.TranscriptRenderFormatPlain, job.transcript)
+	default:
+		output.Status, output.RetryAfterSeconds = "pending", hexRetryAfterSeconds
+		return mcpTextResult("Hex transcription is pending. Call get_youtube_transcript again with the same URL in 15 seconds."), output, nil
+	}
+}
+
+func (s *MCPServer) transcriptResult(ctx context.Context, parsed tldw.ContentRef, input mcpGetTranscriptInput, format tldw.TranscriptRenderFormat, structured *tldw.Transcript) (*mcp.CallToolResult, mcpCaptionOutput, error) {
+	var zero mcpCaptionOutput
 	transcript, err := structured.Render(format)
 	if err != nil {
 		return nil, zero, err
@@ -281,9 +366,12 @@ func (s *MCPServer) handleGetTranscript(ctx context.Context, _ *mcp.CallToolRequ
 	output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{
 		URL:               parsed.URL(),
 		Transcript:        transcript,
-		Source:            string(tldw.TranscriptSourceCaptions),
-		IncludeTimestamps: includeTimestamps,
-	}}
+		Source:            string(structured.Source()),
+		IncludeTimestamps: input.IncludeTimestamps,
+	}, Status: "ready"}
+	if structured.Source() == tldw.TranscriptSourceHex {
+		output.Backend = "hex"
+	}
 
 	result := mcpTextResult(transcript)
 	if input.IncludeMetadata {
@@ -337,6 +425,14 @@ func (s *MCPServer) handlePaidTranscription(ctx context.Context, _ *mcp.CallTool
 
 // Start starts the MCP server using the specified transport
 func (s *MCPServer) Start(ctx context.Context, transport, host string, port int) error {
+	if s.hexJobs != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer func() {
+			cancel()
+			s.hexJobs.wait()
+		}()
+	}
 	switch transport {
 	case "http":
 		if host == "" {
@@ -349,7 +445,7 @@ func (s *MCPServer) Start(ctx context.Context, transport, host string, port int)
 			return ctx.Err()
 		}
 
-		server := s.protocolServer(transport)
+		server := s.protocolServer(ctx, transport)
 		handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 			return server
 		}, &mcp.StreamableHTTPOptions{
@@ -372,7 +468,7 @@ func (s *MCPServer) Start(ctx context.Context, transport, host string, port int)
 		return serveHTTP(ctx, httpServer)
 	case "stdio":
 		s.log.Info("MCP server starting", "transport", transport)
-		server := s.protocolServer(transport)
+		server := s.protocolServer(ctx, transport)
 		err := server.Run(ctx, &mcp.StdioTransport{})
 		return err
 	default:

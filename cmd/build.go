@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/rtzll/tldw/internal"
+	hexadapter "github.com/rtzll/tldw/internal/hex"
 	openaiadapter "github.com/rtzll/tldw/internal/openai"
 	"github.com/rtzll/tldw/internal/process"
 	"github.com/rtzll/tldw/internal/store"
@@ -42,6 +43,10 @@ func buildEngine(config *internal.Config, log tldw.LogSink) (*tldw.Engine, error
 		video.SetLogSink(log)
 		ai.SetLogSink(log)
 	}
+	var hex tldw.AudioTranscriber
+	if config.TranscriptionBackend == "hex" {
+		hex = hexadapter.New(&process.CommandRunner{Interrupt: true})
+	}
 	return tldw.NewEngine(
 		tldw.Config{
 			TranscriptionTimeout: config.TranscriptionTimeout,
@@ -50,6 +55,7 @@ func buildEngine(config *internal.Config, log tldw.LogSink) (*tldw.Engine, error
 			Video:   video,
 			Store:   store.NewFile(config.TranscriptsDir),
 			AI:      ai,
+			Hex:     hex,
 			Prompts: internal.NewPromptManager(config.ConfigDir, config.Prompt),
 			Log:     log,
 		},
