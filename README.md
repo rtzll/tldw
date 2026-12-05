@@ -124,6 +124,7 @@ jq -Rc --arg id "$id" 'fromjson? | select(.trace_id == $id)' "$log"
 | `yt-dlp.captions` ends with `http.response.status_code = 429` | This subprocess observed the rate limit. Its parent `youtube.fetch` records the attempt and cooldown. |
 | `yt-dlp.captions` ends with `error.type = empty_caption_response` | yt-dlp received no caption bytes. If the first two YouTube downloads both return empty, tldw waits 10 seconds and tries once more in the same call. Each `captions.acquire` span records its attempt number. |
 | `audio.acquire` is slow | Check `yt-dlp.audio.lookup`, `yt-dlp.audio.download`, `ffmpeg.convert`, and `audio.cache.write` for the breakdown. A cache hit reuses the saved MP3. |
+| `hex.audio.prepare.wait` or `hex.transcribe.wait` is slow | The job waited for a slot. The wait span reports how many slots were in use when the wait started. The processing timeout starts once the job acquires a slot. |
 | `youtube.read` has a `cooldown.deferred` event | The remaining cooldown exceeded this request’s wait budget. Follow `links[].trace_id` and `span_id` to the fetch that established the deadline. |
 | A local `span.start` has no matching `span.end` | That stage started. It may still be running, or the process or log may have been interrupted. |
 

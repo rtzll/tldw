@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/rtzll/tldw/internal/telemetry"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func (app *Engine) transcribeHexVideo(ctx context.Context, ref ContentRef) (*Transcript, error) {
@@ -33,12 +35,18 @@ func (app *Engine) transcribeHexVideo(ctx context.Context, ref ContentRef) (*Tra
 
 // Queue wait consumes the job's lifetime. Each stage gets its own processing budget.
 func runHexStage(ctx context.Context, slots chan struct{}, timeout time.Duration, name string, work func(context.Context) (string, error)) (result string, err error) {
+	_, wait := telemetry.Start(ctx, name+".wait", trace.WithAttributes(
+		attribute.Int("tldw.hex.slots.in_use", len(slots)),
+		attribute.Int("tldw.hex.slots.limit", cap(slots)),
+	))
 	select {
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
 	case <-ctx.Done():
+		EndOperation(wait, ctx.Err())
 		return result, ctx.Err()
 	}
+	EndOperation(wait, ctx.Err())
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -47,7 +55,9 @@ func runHexStage(ctx context.Context, slots chan struct{}, timeout time.Duration
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	ctx, span := telemetry.Start(ctx, name)
+	ctx, span := telemetry.Start(ctx, name, trace.WithAttributes(
+		attribute.Int64("tldw.hex.stage.timeout_ms", timeout.Milliseconds()),
+	))
 	defer func() { EndOperation(span, err) }()
 	return work(ctx)
 }
