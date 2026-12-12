@@ -12,12 +12,14 @@ func TestParseVideoRefNormalizesSupportedInputs(t *testing.T) {
 		"https://youtu.be/dQw4w9WgXcQ",
 		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 		"https://www.youtube.com/shorts/dQw4w9WgXcQ?",
+		"https://www.youtube.com/live/dQw4w9WgXcQ",
+		"https://youtube.com/live/dQw4w9WgXcQ/?si=share&t=42",
 	} {
 		ref, err := tldw.ParseVideoRef(input)
 		if err != nil {
 			t.Fatalf("ParseVideoRef(%q) error = %v", input, err)
 		}
-		if ref.ID() != "dQw4w9WgXcQ" || ref.URL() != "https://www.youtube.com/watch?v=dQw4w9WgXcQ" {
+		if ref.ID() != "dQw4w9WgXcQ" || ref.CacheKey() != ref.ID() || ref.URL() != "https://www.youtube.com/watch?v=dQw4w9WgXcQ" {
 			t.Fatalf("ParseVideoRef(%q) = %+v", input, ref)
 		}
 	}
@@ -26,6 +28,7 @@ func TestParseVideoRefNormalizesSupportedInputs(t *testing.T) {
 func TestParseVideoRefRejectsNonVideoInput(t *testing.T) {
 	for _, input := range []string{
 		"https://example.com/video", "https://youtu.be/short", "https://www.youtube.com/shorts/short", "../outside",
+		"https://youtube.com/live/", "https://youtube.com/live/short", "https://youtube.com/live/dQw4w9WgXcQ/extra",
 		"https://x.com/AmpCode", "https://x.com/AmpCode/status/invalid", "https://x.com/i/spaces/123",
 		"https://x.com.example.org/user/status/123", "https://x.com/user/status/123/video/2",
 	} {

@@ -181,6 +181,12 @@ func parseReferenceURL(original string) (ContentRef, error) {
 			return ContentRef{}, fmt.Errorf("invalid video ID in Shorts URL: %s", id)
 		}
 		return videoRef(id), nil
+	case strings.HasPrefix(parsed.Path, "/live/"):
+		id := strings.TrimSuffix(strings.TrimPrefix(parsed.Path, "/live/"), "/")
+		if !IsValidVideoID(id) {
+			return ContentRef{}, fmt.Errorf("invalid video ID in live URL: %s", id)
+		}
+		return videoRef(id), nil
 	case strings.HasPrefix(parsed.Path, "/channel/"):
 		id := strings.TrimPrefix(parsed.Path, "/channel/")
 		if !channelIDPattern.MatchString(id) {
