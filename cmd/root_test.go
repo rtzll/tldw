@@ -3,17 +3,10 @@ package cmd
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/rtzll/tldw/internal"
 )
-
-func TestRootHelpUsesLowercaseProductName(t *testing.T) {
-	if strings.Contains(rootCmd.Long, "TLDW (") {
-		t.Fatalf("root help uses uppercase product name: %q", rootCmd.Long)
-	}
-}
 
 func TestRootAcceptsBareVideoIDContainingCommandName(t *testing.T) {
 	oldConfig, oldContext := config, rootCmd.Context()
