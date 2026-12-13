@@ -37,11 +37,11 @@ func cliCommand(t *testing.T, dir string, args ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, exe, args...)
 	c.Dir = dir
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "TLDW_") && !strings.HasPrefix(kv, "OPENAI_") && !strings.HasPrefix(kv, "OTEL_") {
+		if !strings.HasPrefix(kv, "TLDW_") && !strings.HasPrefix(kv, "OPENAI_") && !strings.HasPrefix(kv, "OTEL_") && !strings.HasPrefix(kv, "PATH=") {
 			c.Env = append(c.Env, kv)
 		}
 	}
-	c.Env = append(c.Env, "TLDW_TEST_CLI=1", "OPENAI_API_KEY=test", "OPENAI_BASE_URL=http://127.0.0.1:1", "HOME="+dir,
+	c.Env = append(c.Env, "TLDW_TEST_CLI=1", "PATH="+filepath.Join(dir, "empty-bin"), "OPENAI_API_KEY=test", "OPENAI_BASE_URL=http://127.0.0.1:1", "HOME="+dir,
 		"XDG_CONFIG_HOME="+filepath.Join(dir, "config"), "XDG_DATA_HOME="+filepath.Join(dir, "data"), "XDG_CACHE_HOME="+filepath.Join(dir, "cache"),
 		"GORACE=atexit_sleep_ms=0")
 	return c
@@ -123,7 +123,13 @@ func TestCLIFileExports(t *testing.T) {
 	const id = "dQw4w9WgXcQ"
 	cache := store.NewFile(filepath.Join(dir, "data", "tldw", "transcripts"))
 	track := tldw.CaptionTrack{Language: "en", Direct: true}
-	if err := cache.SaveMetadata(id, &tldw.VideoMetadata{Title: "Example", HasCaptions: true, CaptionTracks: []tldw.CaptionTrack{track}}); err != nil {
+	if err := cache.SaveMetadata(id, &tldw.VideoMetadata{
+		Title:            "Example",
+		Channel:          "Example Channel",
+		HasCaptions:      true,
+		CaptionLanguages: []string{"en"},
+		CaptionTracks:    []tldw.CaptionTrack{track},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	transcript, err := tldw.NewCaptionTranscript(id, track, "hello", nil)
@@ -139,7 +145,7 @@ func TestCLIFileExports(t *testing.T) {
 			if code != 0 || diag != "" || out == "" {
 				t.Fatalf("stdout: %d %q %q", code, out, diag)
 			}
-			if name == "metadata" && !json.Valid([]byte(out)) || name == "transcribe" && out != "hello\n" {
+			if name == "metadata" && (!json.Valid([]byte(out)) || !strings.Contains(out, `"Example"`)) || name == "transcribe" && out != "hello\n" {
 				t.Fatalf("unexpected stdout %q", out)
 			}
 			dest := filepath.Join(dir, name+".out")
