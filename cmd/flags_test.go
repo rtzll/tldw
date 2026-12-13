@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/spf13/cobra"
 
 	"github.com/rtzll/tldw/internal"
+	"github.com/rtzll/tldw/internal/tldw"
 )
 
 func TestApplyOutputFlags(t *testing.T) {
@@ -71,6 +73,73 @@ func TestValidateOpenAIRequirementsModelSelection(t *testing.T) {
 			}
 			if !tt.wantError && config.TLDRModel != tt.wantModel {
 				t.Fatalf("selected model = %q, want %q", config.TLDRModel, tt.wantModel)
+			}
+		})
+	}
+}
+
+func TestApplyTranscriptionBackendFlag(t *testing.T) {
+	tests := []struct {
+		name          string
+		configBackend string
+		flagBackend   string
+		setFlag       bool
+		wantBackend   string
+		wantUsageErr  bool
+	}{
+		{name: "empty default", wantBackend: ""},
+		{name: "configured hex", configBackend: "hex", wantBackend: "hex"},
+		{name: "flag enables hex", configBackend: "off", flagBackend: "hex", setFlag: true, wantBackend: "hex"},
+		{name: "flag disables hex", configBackend: "hex", flagBackend: "off", setFlag: true, wantBackend: "off"},
+		{name: "flag clears backend", configBackend: "hex", flagBackend: "", setFlag: true, wantBackend: ""},
+		{name: "unsupported config", configBackend: "whisper", wantUsageErr: true},
+		{name: "unsupported flag", configBackend: "hex", flagBackend: "whisper", setFlag: true, wantUsageErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := &cobra.Command{}
+			addTranscriptionBackendFlag(cmd)
+			if tt.setFlag {
+				if err := cmd.Flags().Set("transcription-backend", tt.flagBackend); err != nil {
+					t.Fatal(err)
+				}
+			}
+			config := &internal.Config{TranscriptionBackend: tt.configBackend}
+			err := applyTranscriptionBackendFlag(cmd, config)
+			if tt.wantUsageErr {
+				var usage usageError
+				if !errors.As(err, &usage) {
+					t.Fatalf("applyTranscriptionBackendFlag() error = %T %v, want usageError", err, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("applyTranscriptionBackendFlag() error = %v", err)
+			}
+			if config.TranscriptionBackend != tt.wantBackend {
+				t.Fatalf("TranscriptionBackend = %q, want %q", config.TranscriptionBackend, tt.wantBackend)
+			}
+		})
+	}
+}
+
+func TestFallbackRequest(t *testing.T) {
+	tests := []struct {
+		name      string
+		backend   string
+		allowPaid bool
+		want      tldw.TranscriptRequest
+	}{
+		{name: "captions only by default", want: tldw.CaptionsOnly},
+		{name: "hex disabled", backend: "off", want: tldw.CaptionsOnly},
+		{name: "hex enabled", backend: "hex", want: tldw.CaptionsThenHex},
+		{name: "explicit paid overrides hex", backend: "hex", allowPaid: true, want: tldw.CaptionsThenPaid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := fallbackRequest(&internal.Config{TranscriptionBackend: tt.backend}, tt.allowPaid)
+			if got != tt.want {
+				t.Fatalf("fallbackRequest() = %v, want %v", got, tt.want)
 			}
 		})
 	}
