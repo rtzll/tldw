@@ -60,6 +60,7 @@ func runCLI(t *testing.T, c *exec.Cmd) (stdout, stderr string, code int) {
 }
 
 func TestCLIErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		args   []string
 		code   int
@@ -73,6 +74,7 @@ func TestCLIErrors(t *testing.T) {
 		{[]string{"mcp", "--transport", "unknown"}, 2, ""},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Parallel()
 			out, diag, code := runCLI(t, cliCommand(t, t.TempDir(), tc.args...))
 			if code != tc.code || out != "" || diag == "" {
 				t.Fatalf("code=%d stdout=%q stderr=%q", code, out, diag)
@@ -88,6 +90,7 @@ func TestCLIErrors(t *testing.T) {
 }
 
 func TestStatsDistinguishesEmptyFromPartial(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	out, diag, code := runCLI(t, cliCommand(t, dir, "stats", "--json"))
 	if code != 0 || diag != "" || !strings.Contains(out, `"video_count": 0`) {
@@ -119,6 +122,7 @@ func TestStatsDistinguishesEmptyFromPartial(t *testing.T) {
 }
 
 func TestCLIFileExports(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	const id = "dQw4w9WgXcQ"
 	cache := store.NewFile(filepath.Join(dir, "data", "tldw", "transcripts"))
@@ -168,6 +172,7 @@ func TestCLIFileExports(t *testing.T) {
 }
 
 func TestDiscoveryWorksBeforeConfiguration(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var version string
 	for _, tc := range []struct {

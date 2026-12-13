@@ -88,6 +88,7 @@ func runPrompt(t *testing.T, c *exec.Cmd, pipedInput bool, respond func(int, *os
 }
 
 func TestTerminalPaidConsent(t *testing.T) {
+	t.Parallel()
 	const video = "dQw4w9WgXcQ"
 	const playlist = "PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq"
 	downloader := fakeDownloader(t)
@@ -117,6 +118,7 @@ func TestTerminalPaidConsent(t *testing.T) {
 		{name: "captions last with prompts disabled", ref: playlist, flags: []string{"--non-interactive"}, captionedID: "tAP1eZYEuKA", code: 1, summaries: 1, diagnostic: video},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			if tc.captionedID != "" {
 				transcript, err := tldw.NewCaptionTranscript(tc.captionedID, tldw.CaptionTrack{Language: "en", Direct: true}, "Available playlist captions", nil)
@@ -177,6 +179,7 @@ func TestTerminalPaidConsent(t *testing.T) {
 }
 
 func TestPlaylistWithCorruptCacheAndMissingCaptionsReportsFailure(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cache := filepath.Join(dir, "data", "tldw", "transcripts")
 	if err := os.MkdirAll(cache, 0700); err != nil {
@@ -194,6 +197,7 @@ func TestPlaylistWithCorruptCacheAndMissingCaptionsReportsFailure(t *testing.T) 
 }
 
 func TestVerboseMetadataPipesOneJSONDocument(t *testing.T) {
+	t.Parallel()
 	c := cliCommand(t, t.TempDir(), "metadata", "--verbose", "dQw4w9WgXcQ")
 	c.Env = append(c.Env, "PATH="+fakeDownloader(t))
 	out, diag, code := runCLI(t, c)
@@ -204,6 +208,7 @@ func TestVerboseMetadataPipesOneJSONDocument(t *testing.T) {
 }
 
 func TestRedirectedStderrDisablesConsentWithTerminalInput(t *testing.T) {
+	t.Parallel()
 	master, slave, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)

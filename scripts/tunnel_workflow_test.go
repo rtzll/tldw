@@ -13,6 +13,7 @@ import (
 )
 
 func TestTunnelProfileDirectoryAndDefaults(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name string
 		env  []string
@@ -24,6 +25,7 @@ func TestTunnelProfileDirectoryAndDefaults(t *testing.T) {
 		{name: "tldw override", env: []string{"TUNNEL_CLIENT_PROFILE_DIR=client", "TLDW_TUNNEL_PROFILE_DIR=custom profiles"}, want: "custom profiles"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := newTunnelFixture(t)
 			fixture.env = append(fixture.env, tt.env...)
 			for _, recipe := range []string{"tunnel-init", "tunnel-doctor", "tunnel-update"} {
@@ -45,8 +47,10 @@ func TestTunnelProfileDirectoryAndDefaults(t *testing.T) {
 }
 
 func TestTunnelUpdateValidatesBeforeReinstalling(t *testing.T) {
+	t.Parallel()
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("editor_failure=%t", fail), func(t *testing.T) {
+			t.Parallel()
 			fixture := newTunnelFixture(t)
 			if fail {
 				fixture.env = append(fixture.env, "TEST_EDITOR_EXIT=1")
@@ -72,6 +76,7 @@ func TestTunnelUpdateValidatesBeforeReinstalling(t *testing.T) {
 }
 
 func TestTunnelInitUsesCustomSettings(t *testing.T) {
+	t.Parallel()
 	fixture := newTunnelFixture(t)
 	fixture.env = append(fixture.env,
 		"TLDW_TUNNEL_PROFILE=custom",
@@ -89,6 +94,7 @@ func TestTunnelInitUsesCustomSettings(t *testing.T) {
 }
 
 func TestTunnelInitFailureDoesNotInstallService(t *testing.T) {
+	t.Parallel()
 	fixture := newTunnelFixture(t)
 	fixture.env = append(fixture.env, "TEST_INIT_EXIT=1")
 	fixture.run(t, true, "tunnel-init")
@@ -99,6 +105,7 @@ func TestTunnelInitFailureDoesNotInstallService(t *testing.T) {
 }
 
 func TestUpdateTunnelHTTPDelegatesFromAnotherDirectory(t *testing.T) {
+	t.Parallel()
 	fixture := newTunnelFixture(t)
 	cmd := exec.Command("bash", filepath.Join(fixture.dir, "scripts", "update-tunnel-http"))
 	cmd.Dir = t.TempDir()
@@ -113,8 +120,10 @@ func TestUpdateTunnelHTTPDelegatesFromAnotherDirectory(t *testing.T) {
 }
 
 func TestLaunchdRunAcceptsOldAndNewProfileArguments(t *testing.T) {
+	t.Parallel()
 	for _, explicit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("explicit=%t", explicit), func(t *testing.T) {
+			t.Parallel()
 			fixture := newTunnelFixture(t)
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -252,6 +261,7 @@ func TestMCPChildProcess(t *testing.T) {
 }
 
 func TestForegroundTunnelRejectsOccupiedPort(t *testing.T) {
+	t.Parallel()
 	fixture := newTunnelFixture(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -268,11 +278,13 @@ func TestForegroundTunnelRejectsOccupiedPort(t *testing.T) {
 }
 
 func TestForegroundTunnelReapsMCPAndPropagatesChildExit(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, setting, message string }{
 		{"tunnel fails", "TEST_TUNNEL_EXIT=17", "17"},
 		{"MCP exits", "TEST_WAIT_FOR_MCP_EXIT=1", "MCP server exited while the tunnel was running"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := newTunnelFixture(t)
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {

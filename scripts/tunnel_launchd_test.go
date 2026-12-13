@@ -9,6 +9,7 @@ import (
 )
 
 func TestLaunchdLogsIncludeTraceWhenPresent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logs := filepath.Join(dir, "Library", "Logs", "tldw")
 	if err := os.MkdirAll(logs, 0700); err != nil {
@@ -36,6 +37,7 @@ func TestLaunchdLogsIncludeTraceWhenPresent(t *testing.T) {
 }
 
 func TestLaunchdStatusSummary(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name   string
 		report string
@@ -106,6 +108,7 @@ func TestLaunchdStatusSummary(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			cmd := exec.Command("bash", "-c", `source ./tunnel-launchd; summarize_agent_status`)
 			cmd.Stdin = strings.NewReader(tt.report)
 			output, err := cmd.CombinedOutput()

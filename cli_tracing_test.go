@@ -19,6 +19,7 @@ import (
 )
 
 func TestCLIArgumentErrorCarriesLocalTraceID(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "trace.jsonl")
 	cmd := cliCommand(t, dir, "metadata")
@@ -51,6 +52,7 @@ func TestCLIArgumentErrorCarriesLocalTraceID(t *testing.T) {
 // Exercise the shipped CLI entry point, short-lived batch flush, and the wire
 // format accepted by an OTLP/HTTP collector, using a real cached transcript.
 func TestCLITraceExportMatchesLocalLog(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	const id = "dQw4w9WgXcQ"
 	const text = "transcript body must stay out of telemetry"

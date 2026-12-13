@@ -21,10 +21,13 @@ import (
 // Use explicit wire requests so SDK client fallback cannot hide a discovery
 // response that omits the protocol version the caller needs.
 func TestMCPHTTPProtocolCompatibility(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"/", "/mcp"} {
 		t.Run(path, func(t *testing.T) {
+			t.Parallel()
 			for _, version := range []string{"2026-07-28", "2025-11-25"} {
 				t.Run(version, func(t *testing.T) {
+					t.Parallel()
 					app := &applicationStub{metadata: &tldw.VideoMetadata{
 						Title: "HTTP compatibility", Channel: "Test channel", Duration: 42,
 					}}
@@ -212,6 +215,7 @@ func (a *cancellationApp) Transcript(context.Context, tldw.ContentRef, tldw.Tran
 }
 
 func TestHTTPDisconnectCancelsTool(t *testing.T) {
+	t.Parallel()
 	app := &cancellationApp{started: make(chan struct{}), canceled: make(chan struct{})}
 	endpoint := startCompatibilityHTTPServer(t, NewMCPServer(app, "test-build", nil, nil)) + "/mcp"
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_youtube_metadata","arguments":{"url":"https://youtu.be/dQw4w9WgXcQ"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`
