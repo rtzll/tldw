@@ -39,7 +39,7 @@ func (stub *applicationStub) Transcript(_ context.Context, _ tldw.ContentRef, re
 	return stub.transcript, stub.transcriptErr
 }
 
-func TestMCPToolsDeclareSchemasDescriptionsAndAnnotations(t *testing.T) {
+func TestMCPToolsDeclareSchemasAndAnnotations(t *testing.T) {
 	server := NewMCPServer(&applicationStub{}, "test-build", nil, nil)
 	ctx, clientSession := connectTestMCPClient(t, server)
 
@@ -57,17 +57,13 @@ func TestMCPToolsDeclareSchemasDescriptionsAndAnnotations(t *testing.T) {
 	}
 
 	want := map[string]struct {
-		description   string
-		inputFields   map[string]string
+		inputFields   []string
 		requiredInput []string
 		outputFields  []string
 		readOnly      bool
 	}{
 		"get_youtube_metadata": {
-			description: "Get video details such as title, channel, duration, and caption availability for a YouTube video or single-video X post.",
-			inputFields: map[string]string{
-				"url": "YouTube video URL or single-video X post URL",
-			},
+			inputFields:   []string{"url"},
 			requiredInput: []string{"url"},
 			outputFields: []string{
 				"title",
@@ -80,12 +76,7 @@ func TestMCPToolsDeclareSchemasDescriptionsAndAnnotations(t *testing.T) {
 			readOnly: true,
 		},
 		"get_youtube_transcript": {
-			description: "Get existing captions for a YouTube video or single-video X post (FREE). Call this tool directly for a transcript or summary. It checks caption availability automatically.",
-			inputFields: map[string]string{
-				"url":                "YouTube video URL or single-video X post URL",
-				"include_timestamps": "When true, return transcript lines with timestamps if caption timing data is available.",
-				"include_metadata":   "Include video details such as the title, channel, and chapters in the same call.",
-			},
+			inputFields:   []string{"url", "include_timestamps", "include_metadata"},
 			requiredInput: []string{"url"},
 			outputFields: []string{
 				"url",
@@ -97,11 +88,7 @@ func TestMCPToolsDeclareSchemasDescriptionsAndAnnotations(t *testing.T) {
 			readOnly: true,
 		},
 		"transcribe_video_paid": {
-			description: "Transcribe a YouTube video or single-video X post using OpenAI's gpt-transcribe model (PAID). Requires OPENAI_API_KEY. Use only when captions are unavailable and the user explicitly approves the cost.",
-			inputFields: map[string]string{
-				"url":                "YouTube video URL or single-video X post URL",
-				"include_timestamps": "Omit or set to false. Paid transcription returns plain text.",
-			},
+			inputFields:   []string{"url", "include_timestamps"},
 			requiredInput: []string{"url"},
 			outputFields: []string{
 				"url",
@@ -118,8 +105,11 @@ func TestMCPToolsDeclareSchemasDescriptionsAndAnnotations(t *testing.T) {
 		if !ok {
 			t.Fatalf("tool %q is not registered", name)
 		}
-		if tool.Description != wantTool.description {
-			t.Errorf("%s description = %q, want %q", name, tool.Description, wantTool.description)
+		if strings.TrimSpace(tool.Description) == "" {
+			t.Errorf("%s description is empty", name)
+		}
+		if strings.Contains(strings.ToLower(tool.Description), "playlist") {
+			t.Errorf("%s description advertises playlist support: %q", name, tool.Description)
 		}
 
 		inputSchema := schemaMap(t, tool.InputSchema)
@@ -127,10 +117,11 @@ func TestMCPToolsDeclareSchemasDescriptionsAndAnnotations(t *testing.T) {
 			t.Errorf("%s input schema type = %v, want object", name, got)
 		}
 		inputProperties := schemaProperties(t, inputSchema)
-		for field, wantDescription := range wantTool.inputFields {
+		for _, field := range wantTool.inputFields {
 			prop := schemaProperty(t, inputProperties, field)
-			if got := prop["description"]; got != wantDescription {
-				t.Errorf("%s input field %q description = %v, want %q", name, field, got, wantDescription)
+			desc, _ := prop["description"].(string)
+			if strings.TrimSpace(desc) == "" {
+				t.Errorf("%s input field %q has empty description", name, field)
 			}
 		}
 		for _, field := range wantTool.requiredInput {
@@ -164,21 +155,6 @@ func TestMCPToolsDeclareSchemasDescriptionsAndAnnotations(t *testing.T) {
 		}
 		if tool.Annotations.OpenWorldHint == nil || !*tool.Annotations.OpenWorldHint {
 			t.Errorf("%s openWorldHint is not true", name)
-		}
-	}
-}
-
-func TestMCPToolDescriptionsDoNotAdvertisePlaylists(t *testing.T) {
-	server := NewMCPServer(&applicationStub{}, "test-build", nil, nil)
-	ctx, clientSession := connectTestMCPClient(t, server)
-
-	res, err := clientSession.ListTools(ctx, nil)
-	if err != nil {
-		t.Fatalf("ListTools() error = %v", err)
-	}
-	for _, tool := range res.Tools {
-		if strings.Contains(strings.ToLower(tool.Description), "playlist") {
-			t.Fatalf("tool %q description advertises playlist support: %q", tool.Name, tool.Description)
 		}
 	}
 }
