@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -67,12 +68,16 @@ func (hexTestAI) CreatePrompt(string, *tldw.VideoMetadata) (string, error) {
 type hexTestTranscriber struct {
 	started chan string
 	release chan struct{}
+	err     error
 }
 
 func (h *hexTestTranscriber) Transcribe(ctx context.Context, path string) (string, error) {
 	h.started <- path
 	select {
 	case <-h.release:
+		if h.err != nil {
+			return "", h.err
+		}
 		return "Hex transcript", nil
 	case <-ctx.Done():
 		return "", ctx.Err()
@@ -251,5 +256,141 @@ func assertHexJobTrace(t *testing.T, spans []sdktrace.ReadOnlySpan, videoID stri
 	}
 	if pending != 2 || pickup != 1 || full != 1 {
 		t.Fatalf("linked pending=%d, first pickup=%d, queue full=%d", pending, pickup, full)
+	}
+}
+
+func TestHexJobsWaitDrainsWorkersAndEvictsOldCompletedJobs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var q hexJobs
+		ctx := t.Context()
+
+		// Complete more than maxCompletedHexJobs to verify oldest entries are evicted.
+		for i := range maxCompletedHexJobs + 1 {
+			ref, err := tldw.ParseVideoRef(fmt.Sprintf("BBBBBBBBB%02d", i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			transcript, err := tldw.NewHexTranscript(ref.CacheKey(), "done")
+			if err != nil {
+				t.Fatal(err)
+			}
+			job, _, err := q.start(ctx, &applicationStub{transcript: transcript}, ref)
+			if err != nil {
+				t.Fatalf("start %s: %v", ref.ID(), err)
+			}
+			<-job.done
+		}
+		if q.lookup("BBBBBBBBB00") != nil {
+			t.Fatal("oldest completed job was not evicted")
+		}
+		if q.lookup(fmt.Sprintf("BBBBBBBBB%02d", maxCompletedHexJobs)) == nil {
+			t.Fatal("newest completed job was unexpectedly evicted")
+		}
+
+		// Start an in-flight job, call wait(), and verify wait blocks until it exits
+		// and rejects new admissions once closed.
+		started := make(chan struct{})
+		release := make(chan struct{})
+		blocking := &blockingHexApp{started: started, release: release}
+		activeRef, err := tldw.ParseVideoRef("CCCCCCCCC01")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := q.start(ctx, blocking, activeRef); err != nil {
+			t.Fatal(err)
+		}
+		<-started
+
+		waited := make(chan struct{})
+		go func() {
+			q.wait()
+			close(waited)
+		}()
+		synctest.Wait()
+
+		select {
+		case <-waited:
+			t.Fatal("wait() returned while a worker was still active")
+		default:
+		}
+		nextRef, _ := tldw.ParseVideoRef("CCCCCCCCC02")
+		if _, _, err := q.start(ctx, &applicationStub{}, nextRef); !errors.Is(err, context.Canceled) {
+			t.Fatalf("start while closing error = %v, want context.Canceled", err)
+		}
+
+		close(release)
+		<-waited
+
+		afterCloseRef, _ := tldw.ParseVideoRef("CCCCCCCCC03")
+		if _, _, err := q.start(ctx, &applicationStub{}, afterCloseRef); !errors.Is(err, context.Canceled) {
+			t.Fatalf("start after wait() error = %v, want context.Canceled", err)
+		}
+	})
+}
+
+type blockingHexApp struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (*blockingHexApp) MetadataFor(context.Context, tldw.ContentRef) (*tldw.VideoMetadata, error) {
+	return nil, errors.New("unexpected metadata call")
+}
+
+func (a *blockingHexApp) Transcript(ctx context.Context, ref tldw.ContentRef, _ tldw.TranscriptRequest) (*tldw.Transcript, error) {
+	close(a.started)
+	select {
+	case <-a.release:
+		return tldw.NewHexTranscript(ref.CacheKey(), "done")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestMCPHexJobFailureReportsUnavailableAndAllowsRetry(t *testing.T) {
+	video := &hexTestVideo{downloads: make(chan string, 4), releaseDownload: make(chan struct{})}
+	close(video.releaseDownload)
+	hex := &hexTestTranscriber{
+		started: make(chan string, 4),
+		release: make(chan struct{}),
+		err:     errors.New("hex binary crashed"),
+	}
+	close(hex.release)
+
+	engine, err := tldw.NewEngine(tldw.Config{}, tldw.Dependencies{
+		Video: video, Hex: hex, Store: store.NewFile(t.TempDir()), AI: hexTestAI{}, Prompts: hexTestAI{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewMCPServer(engine, "test-build", nil, nil)
+	ctx, client := connectTestMCPClient(t, server)
+
+	const id = "AAAAAAAAA01"
+	res, err := client.CallTool(ctx, &mcp.CallToolParams{
+		Name: "get_youtube_transcript", Arguments: map[string]any{"url": id},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("first call: result=%+v err=%v", res, err)
+	}
+	out := structuredContent[mcpCaptionOutput](t, res)
+	if out.Status != "unavailable" || out.Reason != "hex_failed" || out.Backend != "hex" {
+		t.Fatalf("failed job output = %+v, want unavailable/hex_failed/hex", out)
+	}
+	if server.hexJobs.lookup(id) != nil {
+		t.Fatal("failed job was not forgotten after being reported")
+	}
+
+	// Subsequent request retries instead of returning the stale failure.
+	hex.err = nil
+	res, err = client.CallTool(ctx, &mcp.CallToolParams{
+		Name: "get_youtube_transcript", Arguments: map[string]any{"url": id},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("retry call: result=%+v err=%v", res, err)
+	}
+	out = structuredContent[mcpCaptionOutput](t, res)
+	if out.Status != "ready" || out.Transcript != "Hex transcript" || out.Source != "hex" {
+		t.Fatalf("retry output = %+v, want ready Hex transcript", out)
 	}
 }
