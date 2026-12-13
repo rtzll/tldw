@@ -1,9 +1,11 @@
 package process_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,6 +52,27 @@ func TestCommandRunnerPreservesCancellationAndCommandFailure(t *testing.T) {
 	}
 }
 
+func TestCommandRunnerRunWithStdoutStreamsAndCapturesOutput(t *testing.T) {
+	t.Setenv("GO_WANT_PROCESS_HELPER", "1")
+	var observed bytes.Buffer
+	out, err := (&processadapter.CommandRunner{}).RunWithStdout(
+		t.Context(),
+		strings.NewReader("streamed payload\n"),
+		&observed,
+		os.Args[0],
+		"-test.run=^TestProcessHelper$",
+		"--",
+		"echo",
+	)
+	if err != nil {
+		t.Fatalf("RunWithStdout() error = %v", err)
+	}
+	const want = "streamed payload\n"
+	if string(out) != want || observed.String() != want {
+		t.Fatalf("captured=%q observed=%q, want %q", out, observed.String(), want)
+	}
+}
+
 func TestCommandRunnerCancellationClosesInheritedOutput(t *testing.T) {
 	t.Setenv("GO_WANT_PROCESS_HELPER", "1")
 	ready := filepath.Join(t.TempDir(), "ready")
@@ -57,7 +80,7 @@ func TestCommandRunnerCancellationClosesInheritedOutput(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := (&processadapter.CommandRunner{}).Run(ctx, os.Args[0], "-test.run=^TestProcessHelper$", "--", "spawn", ready)
+		_, err := (&processadapter.CommandRunner{WaitDelay: 50 * time.Millisecond}).Run(ctx, os.Args[0], "-test.run=^TestProcessHelper$", "--", "spawn", ready)
 		result <- err
 	}()
 
@@ -77,7 +100,7 @@ func TestCommandRunnerCancellationClosesInheritedOutput(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Run() error = %v, want context.Canceled", err)
 		}
-	case <-time.After(4 * time.Second):
+	case <-time.After(time.Second):
 		t.Fatal("canceled command waited on child output")
 	}
 }
@@ -91,6 +114,11 @@ func TestProcessHelper(t *testing.T) {
 			continue
 		}
 		switch os.Args[i+1] {
+		case "echo":
+			if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
+				t.Fatal(err)
+			}
+			os.Exit(0)
 		case "fail":
 			fmt.Fprintln(os.Stderr, "deliberate failure")
 			os.Exit(3)

@@ -20,6 +20,9 @@ type Runner interface {
 type CommandRunner struct {
 	// Interrupt gives a command a chance to clean up its child processes.
 	Interrupt bool
+	// WaitDelay bounds how long Run waits for inherited I/O pipes after
+	// cancellation. Zero defaults to 2 seconds.
+	WaitDelay time.Duration
 }
 
 // CommandError preserves the command context needed to diagnose a failed
@@ -57,7 +60,10 @@ func (r *CommandRunner) RunWithStdout(ctx context.Context, input io.Reader, obse
 func (r *CommandRunner) run(ctx context.Context, input io.Reader, observer io.Writer, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	// A descendant can keep an output pipe open after cancellation.
-	cmd.WaitDelay = 2 * time.Second
+	cmd.WaitDelay = r.WaitDelay
+	if cmd.WaitDelay <= 0 {
+		cmd.WaitDelay = 2 * time.Second
+	}
 	if r.Interrupt {
 		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	}
