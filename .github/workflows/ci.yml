@@ -35,9 +35,6 @@ jobs:
       - name: Check module files
         run: go mod tidy -diff
 
-      - name: Test
-        run: just test
-
       - name: Test with race detector
         run: just test-race
 
