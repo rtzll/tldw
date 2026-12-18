@@ -91,5 +91,9 @@ func extractorArgs(ref tldw.ContentRef) []string {
 }
 
 func lookupArgs(ref tldw.ContentRef) []string {
+	if !ref.IsX() {
+		// Download sleeps do not pace the requests inside a metadata lookup.
+		return []string{"--sleep-requests", "0.75", "-q"}
+	}
 	return append([]string{"--sleep-interval", "1", "--max-sleep-interval", "3", "-q"}, extractorArgs(ref)...)
 }

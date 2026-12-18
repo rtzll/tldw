@@ -283,8 +283,9 @@ English captions, then a direct track in another language. Each download
 requests one track. tldw uses the installed yt-dlp’s player selection for both
 YouTube metadata and captions. Automatically translated captions are excluded.
 The first download can reuse a track discovered in the same process within the
-past minute. Retries look up the video again. The five-second delay before a
-YouTube subtitle request applies to both paths.
+past minute. Retries look up the video again. YouTube metadata and playlist
+lookups use yt-dlp’s 0.75-second delay between extraction requests. The
+five-second delay before a YouTube subtitle request applies to both paths.
 
 When YouTube rate-limits a metadata or caption fetch, tldw shares a cooldown
 across those reads in the running process. It honors a `Retry-After` delay

@@ -2,11 +2,36 @@ package ytdlp
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rtzll/tldw/internal/tldw"
 )
+
+func TestMetadataPacesYouTubeExtractionOnly(t *testing.T) {
+	yt := New(t.TempDir(), t.TempDir(), false, true)
+	for _, input := range []string{"dQw4w9WgXcQ", "https://x.com/i/web/status/123"} {
+		ref, err := tldw.ParseVideoRef(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		yt.executor = commandRunnerFunc(func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			i := slices.Index(args, "--sleep-requests")
+			if ref.IsX() {
+				if i >= 0 {
+					t.Fatalf("unexpected pacing for X: %v", args)
+				}
+			} else if i < 0 || i+1 >= len(args) || args[i+1] != "0.75" {
+				t.Fatalf("missing YouTube request delay: %v", args)
+			}
+			return []byte(`{"display_id":"123","formats":[{}]}`), nil
+		})
+		if _, err := yt.FetchMetadata(t.Context(), ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestMetadataRejectsXPostsWithoutOneNativeVideo(t *testing.T) {
 	ref, err := tldw.ParseVideoRef("https://x.com/creatine_cycle/status/2123846497540489345")
