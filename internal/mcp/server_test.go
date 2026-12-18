@@ -138,6 +138,9 @@ func TestMCPToolsDeclareSchemasAndAnnotations(t *testing.T) {
 			t.Errorf("%s output schema type = %v, want object", name, got)
 		}
 		outputProperties := schemaProperties(t, outputSchema)
+		if wantTool.readOnly {
+			wantTool.outputFields = append(wantTool.outputFields, "status", "reason", "retry_after_seconds")
+		}
 		for _, field := range wantTool.outputFields {
 			if _, ok := outputProperties[field]; !ok {
 				t.Errorf("%s output schema missing field %q", name, field)
@@ -200,13 +203,13 @@ func TestMCPGetMetadataReturnsTextAndStructuredContent(t *testing.T) {
 	}
 
 	output := structuredContent[mcpMetadataOutput](t, result)
-	if output.Title != "Test Video" {
-		t.Errorf("structured title = %q, want Test Video", output.Title)
+	if output.Title == nil || *output.Title != "Test Video" {
+		t.Errorf("structured title = %v, want Test Video", output.Title)
 	}
 	if len(output.Creators) != 2 || output.Creators[1] != "Guest Creator" {
 		t.Errorf("structured creators = %#v, want guest creator", output.Creators)
 	}
-	if !output.HasCaptions {
+	if output.HasCaptions == nil || !*output.HasCaptions {
 		t.Error("structured has_captions = false, want true")
 	}
 	if len(output.CaptionLanguages) != 1 || output.CaptionLanguages[0] != "en" {
@@ -294,7 +297,7 @@ func TestMCPTranscriptWithMetadata(t *testing.T) {
 			}
 			details := result.Content[1].(*mcp.TextContent).Text
 			if available {
-				if output.Metadata == nil || output.Metadata.Title != "Test Video" || !strings.Contains(details, "Test Channel") {
+				if output.Metadata == nil || output.Metadata.Title == nil || *output.Metadata.Title != "Test Video" || !strings.Contains(details, "Test Channel") {
 					t.Fatal("missing requested video details")
 				}
 			} else if output.Metadata != nil || details != "Video details unavailable." {
@@ -660,5 +663,53 @@ func TestCanceledStdioWaiterDoesNotInvokeTool(t *testing.T) {
 	close(release)
 	if !errors.Is(err, context.Canceled) || <-done != nil {
 		t.Fatalf("canceled waiter: %v", err)
+	}
+}
+
+func TestMCPYouTubeRateLimitResults(t *testing.T) {
+	for delay, want := range map[time.Duration]int{5 * time.Minute: 300, 73608 * time.Millisecond: 74, 0: 1} {
+		t.Run(delay.String(), func(t *testing.T) {
+			limit := fmt.Errorf("lookup: %w", &tldw.YouTubeRateLimitError{RetryAfter: delay, Cause: errors.New("private output")})
+			app := &applicationStub{metadataErr: limit, transcriptErr: limit}
+			ctx, session := connectTestMCPClient(t, NewMCPServer(app, "test", nil, nil))
+			for _, name := range []string{"get_youtube_metadata", "get_youtube_transcript"} {
+				args := map[string]any{"url": "https://youtu.be/dQw4w9WgXcQ"}
+				if name == "get_youtube_transcript" {
+					args["include_timestamps"] = true
+				}
+				result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := structuredContent[map[string]any](t, result)
+				if !result.IsError || out["status"] != "unavailable" || out["reason"] != "rate_limited" || out["retry_after_seconds"] != float64(want) {
+					t.Fatalf("%s: error=%t output=%v", name, result.IsError, out)
+				}
+				if got := textContent(t, result); !strings.Contains(got, fmt.Sprintf("%ds", want)) || strings.Contains(got, "private output") {
+					t.Fatalf("%s: %q", name, got)
+				}
+				if out["has_captions"] != nil || out["next_tool"] != nil || out["transcript"] != nil {
+					t.Fatalf("unexpected video details or paid fallback: %v", out)
+				}
+				if name == "get_youtube_transcript" && out["include_timestamps"] != true {
+					t.Fatalf("lost timestamp request: %v", out)
+				}
+			}
+		})
+	}
+}
+
+func TestMCPMetadataPreservesSuccessfulZeroValues(t *testing.T) {
+	app := &applicationStub{metadata: &tldw.VideoMetadata{}}
+	ctx, session := connectTestMCPClient(t, NewMCPServer(app, "test", nil, nil))
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "get_youtube_metadata", Arguments: map[string]any{"url": "dQw4w9WgXcQ"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := structuredContent[map[string]any](t, result)
+	if result.IsError || out["has_captions"] != false || out["duration_seconds"] != 0.0 || out["title"] != "" || out["retry_after_seconds"] != nil {
+		t.Fatalf("unexpected metadata: %v", out)
 	}
 }

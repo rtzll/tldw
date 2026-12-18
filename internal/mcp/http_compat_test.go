@@ -68,8 +68,8 @@ func TestMCPHTTPProtocolCompatibility(t *testing.T) {
 					if result.IsError {
 						t.Fatalf("tools/call returned tool error: %s", textContent(t, &result))
 					}
-					if output := structuredContent[mcpMetadataOutput](t, &result); output.Title != app.metadata.Title {
-						t.Fatalf("metadata title = %q, want %q", output.Title, app.metadata.Title)
+					if output := structuredContent[mcpMetadataOutput](t, &result); output.Title == nil || *output.Title != app.metadata.Title {
+						t.Fatalf("metadata title = %v, want %q", output.Title, app.metadata.Title)
 					}
 					if app.metadataCalls != 1 {
 						t.Fatalf("metadata calls = %d, want 1", app.metadataCalls)

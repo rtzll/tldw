@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -64,14 +65,22 @@ type mcpChapterOutput struct {
 	Title     string  `json:"title" jsonschema:"Video chapter title"`
 }
 
+type mcpMetadataResult struct {
+	mcpMetadataOutput
+	Status            string `json:"status,omitempty" jsonschema:"Unavailable during a YouTube cooldown"`
+	Reason            string `json:"reason,omitempty" jsonschema:"Reason video metadata is unavailable"`
+	RetryAfterSeconds int    `json:"retry_after_seconds,omitempty" jsonschema:"Wait before retrying any uncached YouTube read"`
+}
+
+// Keep successful zero values on the wire, but omit all video fields during a cooldown.
 type mcpMetadataOutput struct {
-	Title            string             `json:"title" jsonschema:"Video title"`
-	Channel          string             `json:"channel" jsonschema:"Upload channel or X account name"`
+	Title            *string            `json:"title,omitempty" jsonschema:"Video title"`
+	Channel          *string            `json:"channel,omitempty" jsonschema:"Upload channel or X account name"`
 	Creators         []string           `json:"creators,omitempty" jsonschema:"Creators or collaborators associated with the video"`
-	DurationSeconds  float64            `json:"duration_seconds" jsonschema:"Duration in seconds"`
-	Description      string             `json:"description" jsonschema:"Video description"`
+	DurationSeconds  *float64           `json:"duration_seconds,omitempty" jsonschema:"Duration in seconds"`
+	Description      *string            `json:"description,omitempty" jsonschema:"Video description"`
 	Language         string             `json:"language,omitempty" jsonschema:"Detected video language"`
-	HasCaptions      bool               `json:"has_captions" jsonschema:"Whether captions are available"`
+	HasCaptions      *bool              `json:"has_captions,omitempty" jsonschema:"Whether captions are available"`
 	CaptionLanguages []string           `json:"caption_languages,omitempty" jsonschema:"Available caption language codes"`
 	Tags             []string           `json:"tags,omitempty" jsonschema:"Video tags"`
 	Categories       []string           `json:"categories,omitempty" jsonschema:"Video categories"`
@@ -206,9 +215,22 @@ func mcpTextResult(text string) *mcp.CallToolResult {
 	}
 }
 
+// Return a tool error with structured guidance for clients that can retry.
+// The delay is shared across videos and includes any remaining partial second.
+func youtubeRetry(err error) (*mcp.CallToolResult, int) {
+	var limited *tldw.YouTubeRateLimitError
+	if !errors.As(err, &limited) {
+		return nil, 0
+	}
+	seconds := max(1, int(math.Ceil(limited.RetryAfter.Seconds())))
+	result := mcpTextResult(fmt.Sprintf("YouTube is rate limiting requests. Wait %ds before retrying any uncached YouTube lookup.", seconds))
+	result.IsError = true
+	return result, seconds
+}
+
 // handleGetMetadata implements the get_youtube_metadata tool
-func (s *MCPServer) handleGetMetadata(ctx context.Context, _ *mcp.CallToolRequest, input mcpGetMetadataInput) (*mcp.CallToolResult, mcpMetadataOutput, error) {
-	var zero mcpMetadataOutput
+func (s *MCPServer) handleGetMetadata(ctx context.Context, _ *mcp.CallToolRequest, input mcpGetMetadataInput) (*mcp.CallToolResult, mcpMetadataResult, error) {
+	var zero mcpMetadataResult
 	parsed, err := tldw.ParseVideoRef(input.URL)
 	if err != nil {
 		return nil, zero, fmt.Errorf("invalid video URL: %w", err)
@@ -218,22 +240,25 @@ func (s *MCPServer) handleGetMetadata(ctx context.Context, _ *mcp.CallToolReques
 	// Get video metadata
 	metadata, err := s.engine.MetadataFor(ctx, parsed)
 	if err != nil {
+		if result, seconds := youtubeRetry(err); result != nil {
+			return result, mcpMetadataResult{Status: "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds}, nil
+		}
 		return nil, zero, fmt.Errorf("metadata error: %w", err)
 	}
 
 	details, output := formatMetadata(metadata)
-	return mcpTextResult(details), output, nil
+	return mcpTextResult(details), mcpMetadataResult{mcpMetadataOutput: output}, nil
 }
 
 func formatMetadata(metadata *tldw.VideoMetadata) (string, mcpMetadataOutput) {
 	output := mcpMetadataOutput{
-		Title:            metadata.Title,
-		Channel:          metadata.Channel,
+		Title:            &metadata.Title,
+		Channel:          &metadata.Channel,
 		Creators:         metadata.Creators,
-		DurationSeconds:  metadata.Duration,
-		Description:      metadata.Description,
+		DurationSeconds:  &metadata.Duration,
+		Description:      &metadata.Description,
 		Language:         metadata.Language,
-		HasCaptions:      metadata.HasCaptions,
+		HasCaptions:      &metadata.HasCaptions,
 		CaptionLanguages: metadata.CaptionLanguages,
 		Tags:             metadata.Tags,
 		Categories:       metadata.Categories,
@@ -311,6 +336,12 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 	}
 	structured, err := s.engine.Transcript(ctx, parsed, request)
 	if err != nil {
+		if result, seconds := youtubeRetry(err); result != nil {
+			return result, mcpCaptionOutput{
+				mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL(), IncludeTimestamps: includeTimestamps},
+				Status:              "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds,
+			}, nil
+		}
 		if request == tldw.CaptionsOrCachedHex && tldw.CanOfferPaidTranscription(err) {
 			job, waitInline, err := s.beginHexJob(lifetime, ctx, parsed)
 			if errors.Is(err, errHexQueueFull) {

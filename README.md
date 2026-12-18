@@ -27,6 +27,11 @@ For a transcript or brief, call `get_youtube_transcript` directly. Set
 other video details. The same response includes the transcript and available
 metadata. Set `include_timestamps=true` for timestamped caption lines.
 
+When YouTube limits metadata or transcript reads, both tools return a tool
+error with `status: "unavailable"`, `reason: "rate_limited"` and
+`retry_after_seconds`. Wait that long before retrying any uncached YouTube
+lookup on this server. Cached results remain available.
+
 To enable Hex, install the [Hex CLI](https://github.com/anomalyco/hex/blob/v3.6.1/docs/cli.md)
 and a speech model on the machine running tldw. Set `transcription_backend = "hex"`
 in `config.toml` or run `tldw mcp --transcription-backend=hex`. For a tunnel, Hex
