@@ -150,7 +150,7 @@ func TestSignInChallengeCooldown(t *testing.T) {
 			}
 			return []byte("WARNING: HTTP Error 429"), errors.New("ERROR: Sign in to confirm you're not a bot")
 		})
-		for i, minutes := range []int{5, 10, 15, 15} {
+		for i, minutes := range []int{1, 2, 4, 5, 5} {
 			start := time.Now()
 			_, err := client.FetchMetadata(t.Context(), ref)
 			var limited *tldw.YouTubeRateLimitError
@@ -158,12 +158,13 @@ func TestSignInChallengeCooldown(t *testing.T) {
 			if !errors.As(err, &limited) || limited.RetryAfter != want || calls != i+1 || time.Since(start) != 0 {
 				t.Fatalf("step %d: calls=%d elapsed=%v err=%v", i, calls, time.Since(start), err)
 			}
-			time.Sleep(time.Minute)
+			const elapsed = 15 * time.Second
+			time.Sleep(elapsed)
 			_, err = client.FetchMetadata(t.Context(), ref)
-			if !errors.As(err, &limited) || limited.RetryAfter != want-time.Minute || calls != i+1 {
+			if !errors.As(err, &limited) || limited.RetryAfter != want-elapsed || calls != i+1 {
 				t.Fatalf("deferred: calls=%d err=%v", calls, err)
 			}
-			time.Sleep(want - time.Minute)
+			time.Sleep(want - elapsed)
 		}
 		success = true
 		if _, err := client.FetchMetadata(t.Context(), ref); err != nil {
@@ -172,7 +173,7 @@ func TestSignInChallengeCooldown(t *testing.T) {
 		success = false
 		_, err := client.FetchMetadata(t.Context(), ref)
 		var limited *tldw.YouTubeRateLimitError
-		if !errors.As(err, &limited) || limited.RetryAfter != 5*time.Minute {
+		if !errors.As(err, &limited) || limited.RetryAfter != time.Minute {
 			t.Fatalf("new challenge after recovery: %v", err)
 		}
 	})

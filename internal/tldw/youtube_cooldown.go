@@ -77,12 +77,13 @@ type cooldownWindow struct {
 // YouTubeCooldown coordinates outbound reads in one video adapter. While
 // healthy, reads proceed concurrently. After a 429 only one read tests recovery.
 type YouTubeCooldown struct {
-	mu         sync.Mutex
-	window     cooldownWindow
-	backoff    time.Duration
-	phase      cooldownPhase
-	generation uint64
-	changed    chan struct{}
+	mu            sync.Mutex
+	window        cooldownWindow
+	backoff       time.Duration
+	signInBackoff bool
+	phase         cooldownPhase
+	generation    uint64
+	changed       chan struct{}
 }
 
 func (c *YouTubeCooldown) Read(ctx context.Context, fetch func(context.Context) error) (readErr error) {
@@ -214,10 +215,11 @@ func (c *YouTubeCooldown) finish(probe *recoveryProbe, outcome fetchOutcome, lim
 		// Overlapping failures from the same burst count as one backoff step.
 		initial, ceiling := 10*time.Second, 2*time.Minute
 		if limited.SignInRequired {
-			initial, ceiling = 5*time.Minute, 15*time.Minute
+			initial, ceiling = time.Minute, 5*time.Minute
 		}
 		// A change of failure class starts its own schedule.
-		if c.backoff < initial || c.backoff > ceiling {
+		if c.backoff == 0 || c.signInBackoff != limited.SignInRequired {
+			c.signInBackoff = limited.SignInRequired
 			c.backoff = initial
 		} else if probe != nil {
 			c.backoff = min(2*c.backoff, ceiling)

@@ -25,3 +25,29 @@ func TestSupersededProbeCannotClearCooldown(t *testing.T) {
 		t.Fatal("superseded probe cleared cooldown")
 	}
 }
+
+func TestSwitchingRateLimitClassRestartsBackoff(t *testing.T) {
+	var c YouTubeCooldown
+	for _, step := range []struct {
+		signIn bool
+		want   time.Duration
+	}{
+		{true, time.Minute},
+		{true, 2 * time.Minute},
+		{false, 10 * time.Second},
+		{false, 20 * time.Second},
+		{false, 40 * time.Second},
+		{false, 80 * time.Second},
+		{true, time.Minute},
+	} {
+		c.window.until = time.Now().Add(-time.Second)
+		probe, err := c.admit(t.Context(), &youtubeReadBudget{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.finish(probe, fetchRateLimited, &YouTubeRateLimitError{SignInRequired: step.signIn}, trace.SpanContext{})
+		if c.backoff != step.want {
+			t.Fatalf("sign-in=%t backoff=%v, want %v", step.signIn, c.backoff, step.want)
+		}
+	}
+}

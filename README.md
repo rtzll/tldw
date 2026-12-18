@@ -303,8 +303,8 @@ five-second delay before a YouTube subtitle request applies to both paths.
 When YouTube rate-limits a metadata or caption fetch, tldw shares a cooldown
 across those reads in the running process. It honors a `Retry-After` delay
 reported by yt-dlp. Otherwise a rate limit accompanied by a sign-in challenge
-starts a five-minute cooldown. Repeated challenges increase it to 10 and then
-15 minutes. Other rate limits start at about 10 seconds and double up to two
+starts a one-minute cooldown. Repeated challenges increase it to two, four,
+then five minutes. Other rate limits start at about 10 seconds and double up to two
 minutes. A sign-in prompt alone does not start a cooldown.
 
 One request checks whether YouTube has recovered when the cooldown expires.
