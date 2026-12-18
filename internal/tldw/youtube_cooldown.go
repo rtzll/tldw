@@ -17,8 +17,9 @@ import (
 // YouTubeRateLimitError carries the next suggested wait and preserves the
 // underlying download error for diagnostics. Zero means no delay was supplied.
 type YouTubeRateLimitError struct {
-	RetryAfter time.Duration
-	Cause      error
+	RetryAfter     time.Duration
+	SignInRequired bool
+	Cause          error
 }
 
 func (e *YouTubeRateLimitError) Error() string {
@@ -115,12 +116,11 @@ func (c *YouTubeCooldown) runFetch(ctx context.Context, probe *recoveryProbe, at
 	ctx, span := telemetry.Start(ctx, "youtube.fetch", trace.WithAttributes(attribute.Int("tldw.attempt", attempt), attribute.Bool("tldw.cooldown.probe", probe != nil)))
 	defer telemetry.EndSpan(span)
 	outcome := fetchFailed
-	var retryAfter time.Duration
 	defer func() {
-		next = c.finish(probe, outcome, retryAfter, span.SpanContext())
+		next = c.finish(probe, outcome, limited, span.SpanContext())
 		if outcome == fetchRateLimited {
 			span.SetAttributes(attribute.Int64("tldw.cooldown.remaining_ms", max(0, time.Until(next).Milliseconds())))
-			if retryAfter > 0 {
+			if retryAfter := limited.RetryAfter; retryAfter > 0 {
 				span.SetAttributes(attribute.Int64("tldw.retry_after_ms", retryAfter.Milliseconds()))
 			}
 		}
@@ -130,7 +130,7 @@ func (c *YouTubeCooldown) runFetch(ctx context.Context, probe *recoveryProbe, at
 	case err == nil:
 		outcome = fetchSucceeded
 	case errors.As(err, &limited) && limited != nil:
-		outcome, retryAfter = fetchRateLimited, limited.RetryAfter
+		outcome = fetchRateLimited
 	}
 	RecordOperationError(span, err)
 	return
@@ -189,7 +189,7 @@ func (c *YouTubeCooldown) admit(ctx context.Context, budget *youtubeReadBudget, 
 	}
 }
 
-func (c *YouTubeCooldown) finish(probe *recoveryProbe, outcome fetchOutcome, retryAfter time.Duration, origin trace.SpanContext) time.Time {
+func (c *YouTubeCooldown) finish(probe *recoveryProbe, outcome fetchOutcome, limited *YouTubeRateLimitError, origin trace.SpanContext) time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if probe == nil && outcome != fetchRateLimited {
@@ -205,14 +205,22 @@ func (c *YouTubeCooldown) finish(probe *recoveryProbe, outcome fetchOutcome, ret
 			c.phase = cooling
 		}
 		// Overlapping failures from the same burst count as one backoff step.
-		if c.backoff == 0 {
-			c.backoff = 10 * time.Second
-		} else if probe != nil {
-			c.backoff = min(2*c.backoff, 2*time.Minute)
+		initial, ceiling := 10*time.Second, 2*time.Minute
+		if limited.SignInRequired {
+			initial, ceiling = 5*time.Minute, 15*time.Minute
 		}
-		delay := retryAfter
+		// A change of failure class starts its own schedule.
+		if c.backoff < initial || c.backoff > ceiling {
+			c.backoff = initial
+		} else if probe != nil {
+			c.backoff = min(2*c.backoff, ceiling)
+		}
+		delay := limited.RetryAfter
 		if delay <= 0 {
-			delay = min(c.backoff+rand.N(c.backoff/10), 2*time.Minute)
+			delay = c.backoff
+			if !limited.SignInRequired {
+				delay = min(delay+rand.N(delay/10), ceiling)
+			}
 		}
 		if next := time.Now().Add(delay); next.After(c.window.until) {
 			c.window = cooldownWindow{until: next, origin: origin}

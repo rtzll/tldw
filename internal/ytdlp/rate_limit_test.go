@@ -135,3 +135,68 @@ func TestRetryAfterDiagnostics(t *testing.T) {
 		}
 	})
 }
+
+func TestSignInChallengeCooldown(t *testing.T) {
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		client := New(dir, dir, false, true)
+		ref, _ := tldw.ParseVideoRef("dQw4w9WgXcQ")
+		calls := 0
+		var success bool
+		client.executor = commandRunnerFunc(func(context.Context, string, ...string) ([]byte, error) {
+			calls++
+			if success {
+				return []byte("{}"), nil
+			}
+			return []byte("WARNING: HTTP Error 429"), errors.New("ERROR: Sign in to confirm you're not a bot")
+		})
+		for i, minutes := range []int{5, 10, 15, 15} {
+			start := time.Now()
+			_, err := client.FetchMetadata(t.Context(), ref)
+			var limited *tldw.YouTubeRateLimitError
+			want := time.Duration(minutes) * time.Minute
+			if !errors.As(err, &limited) || limited.RetryAfter != want || calls != i+1 || time.Since(start) != 0 {
+				t.Fatalf("step %d: calls=%d elapsed=%v err=%v", i, calls, time.Since(start), err)
+			}
+			time.Sleep(time.Minute)
+			_, err = client.FetchMetadata(t.Context(), ref)
+			if !errors.As(err, &limited) || limited.RetryAfter != want-time.Minute || calls != i+1 {
+				t.Fatalf("deferred: calls=%d err=%v", calls, err)
+			}
+			time.Sleep(want - time.Minute)
+		}
+		success = true
+		if _, err := client.FetchMetadata(t.Context(), ref); err != nil {
+			t.Fatal(err)
+		}
+		success = false
+		_, err := client.FetchMetadata(t.Context(), ref)
+		var limited *tldw.YouTubeRateLimitError
+		if !errors.As(err, &limited) || limited.RetryAfter != 5*time.Minute {
+			t.Fatalf("new challenge after recovery: %v", err)
+		}
+	})
+}
+
+func TestSignInAloneAndExplicitRetryAfter(t *testing.T) {
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		client := New(dir, dir, false, true)
+		ref, _ := tldw.ParseVideoRef("dQw4w9WgXcQ")
+		signIn := errors.New("ERROR: Sign in to confirm your age")
+		client.executor = commandRunnerFunc(func(context.Context, string, ...string) ([]byte, error) {
+			return nil, signIn
+		})
+		if _, err := client.FetchMetadata(t.Context(), ref); !errors.Is(err, signIn) || errors.Is(err, tldw.ErrRateLimited) {
+			t.Fatalf("sign-in alone: %v", err)
+		}
+		client.executor = commandRunnerFunc(func(context.Context, string, ...string) ([]byte, error) {
+			return nil, errors.New("WARNING: Too Many Requests\nRetry-After: 42\nERROR: Sign in to confirm you're not a bot")
+		})
+		_, err := client.FetchMetadata(t.Context(), ref)
+		var limited *tldw.YouTubeRateLimitError
+		if !errors.As(err, &limited) || limited.RetryAfter != 42*time.Second {
+			t.Fatalf("explicit delay: %v", err)
+		}
+	})
+}

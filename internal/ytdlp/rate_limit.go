@@ -18,6 +18,12 @@ func terminalReadError(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, tldw.ErrRateLimited)
 }
 
+func readSignals(details string) (rateLimited, signInRequired bool) {
+	lower := strings.ToLower(details)
+	return strings.Contains(lower, "http error 429") || strings.Contains(lower, "too many requests"),
+		strings.Contains(lower, "sign in to confirm")
+}
+
 func classifyReadError(ctx context.Context, ref tldw.ContentRef, output []byte, err error) error {
 	if ctx.Err() != nil {
 		return errors.Join(err, ctx.Err())
@@ -27,14 +33,14 @@ func classifyReadError(ctx context.Context, ref tldw.ContentRef, output []byte, 
 	}
 	// CommandError includes stderr. Some yt-dlp versions report the 429 on stdout.
 	details := string(output) + "\n" + err.Error()
-	lower := strings.ToLower(details)
-	if !strings.Contains(lower, "http error 429") && !strings.Contains(lower, "too many requests") {
+	limited, signIn := readSignals(details)
+	if !limited {
 		return err
 	}
 	if ref.IsX() {
 		return fmt.Errorf("%w: %w", tldw.ErrRateLimited, err)
 	}
-	return &tldw.YouTubeRateLimitError{RetryAfter: retryAfter(details), Cause: err}
+	return &tldw.YouTubeRateLimitError{RetryAfter: retryAfter(details), SignInRequired: signIn, Cause: err}
 }
 
 // yt-dlp usually prints only the status. Honor an HTTP Retry-After field
