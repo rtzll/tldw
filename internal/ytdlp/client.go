@@ -26,6 +26,7 @@ type Client struct {
 	}
 	youtube  *tldw.YouTubeCooldown
 	prepared *preparedCaptions
+	version  *versionCache
 }
 
 // New creates a yt-dlp client with explicit storage paths.
@@ -39,6 +40,7 @@ func New(transcriptsDir, cacheDir string, verbose bool, quiet bool) *Client {
 		executor:       &process.CommandRunner{},
 		youtube:        &tldw.YouTubeCooldown{},
 		prepared:       &preparedCaptions{},
+		version:        &versionCache{},
 	}
 }
 

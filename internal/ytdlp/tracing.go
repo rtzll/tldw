@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/rtzll/tldw/internal/process"
 	"github.com/rtzll/tldw/internal/telemetry"
 	"github.com/rtzll/tldw/internal/tldw"
 	"go.opentelemetry.io/otel/attribute"
@@ -41,10 +45,56 @@ func captionPlayerClient(output []byte) string {
 	return "unknown"
 }
 
+// Homebrew may replace the executable without restarting a long-lived server.
+// Cache only a recognized release or nightly version, never raw command output.
+type versionCache struct {
+	mu    sync.Mutex
+	file  os.FileInfo
+	value string
+}
+
+var versionPattern = regexp.MustCompile(`^\d{4}\.\d{2}\.\d{2}(?:\.\d{1,6})?$`)
+
+func (yt *Client) traceVersion(ctx context.Context) string {
+	runner, ok := yt.executor.(process.Runner)
+	if !ok {
+		return "unknown"
+	}
+	path, err := exec.LookPath("yt-dlp")
+	if err != nil {
+		return "unknown"
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "unknown"
+	}
+	cache := yt.version
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.file != nil && os.SameFile(info, cache.file) && info.ModTime().Equal(cache.file.ModTime()) && info.Size() == cache.file.Size() {
+		return cache.value
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := runner.Run(probeCtx, path, "--ignore-config", "--version")
+	if ctx.Err() != nil {
+		return "unknown"
+	}
+	value := strings.TrimSpace(string(out))
+	if err != nil || !versionPattern.MatchString(value) {
+		value = "unknown"
+	}
+	cache.file, cache.value = info, value
+	return value
+}
+
 // run traces one actual subprocess, including failed attempts later recovered
 // by the caller. Keep raw arguments and process output out of both exporters.
 func (yt *Client) run(ctx context.Context, stage string, ref tldw.ContentRef, args []string, input io.Reader, attrs ...attribute.KeyValue) ([]byte, error) {
 	attrs = append(attrs, attribute.String("tldw.video.id", ref.CacheKey()))
+	if trace.SpanFromContext(ctx).IsRecording() {
+		attrs = append(attrs, attribute.String("tldw.yt_dlp.version", yt.traceVersion(ctx)))
+	}
 	ctx, span := telemetry.Start(ctx, "yt-dlp."+stage, trace.WithAttributes(attrs...))
 	defer telemetry.EndSpan(span)
 	tracePlayer := stage == "captions" && !ref.IsX() && span.IsRecording()
@@ -71,7 +121,10 @@ func (yt *Client) run(ctx context.Context, stage string, ref tldw.ContentRef, ar
 	if err != nil && span.IsRecording() {
 		detail := failureDiagnostic(err, output)
 		reason = commandDiagnostic(ctx, stage, detail)
-		span.SetAttributes(attribute.String("error.type", reason))
+		limited, signIn := readSignals(err.Error() + "\n" + string(output))
+		span.SetAttributes(attribute.String("error.type", reason),
+			attribute.Bool("tldw.yt_dlp.rate_limited", limited),
+			attribute.Bool("tldw.yt_dlp.sign_in_required", signIn))
 		if match := httpStatus.FindStringSubmatch(detail); match != nil {
 			status, _ := strconv.Atoi(match[1])
 			span.SetAttributes(attribute.Int("http.response.status_code", status))

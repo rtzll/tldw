@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rtzll/tldw/internal/store"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -265,4 +267,118 @@ func TestConcurrentVideoDeferredByAnotherTrace(t *testing.T) {
 			t.Fatalf("deferred=%v cause=%s linked=%s", deferred, cause, linked)
 		}
 	})
+}
+
+func traceFields(attrs []attribute.KeyValue) map[attribute.Key]attribute.Value {
+	fields := make(map[attribute.Key]attribute.Value, len(attrs))
+	for _, kv := range attrs {
+		fields[kv.Key] = kv.Value
+	}
+	return fields
+}
+
+func TestRateLimitTraceSignalsAndDelaySource(t *testing.T) {
+	for _, tc := range []struct {
+		source, detail, final string
+		signIn                bool
+	}{
+		{"backoff", "ERROR: HTTP Error 429", "rate_limited", false},
+		{"sign_in_backoff", "ERROR: Sign in to confirm you're not a bot", "sign_in_required", true},
+		{"retry_after", "Retry-After: 300\nERROR: Sign in to confirm you're not a bot", "sign_in_required", true},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			ctx, root := provider.Tracer("test").Start(t.Context(), "request")
+			defer root.End()
+			ctx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			ref, _ := tldw.ParseVideoRef("dQw4w9WgXcQ")
+			client := New(t.TempDir(), t.TempDir(), false, true)
+			client.executor = commandRunnerFunc(func(context.Context, string, ...string) ([]byte, error) {
+				return []byte("WARNING: HTTP Error 429: private output"), errors.New(tc.detail)
+			})
+			if _, err := client.FetchMetadata(ctx, ref); !errors.Is(err, tldw.ErrRateLimited) {
+				t.Fatal(err)
+			}
+			var fetch, deferred, final string
+			for _, span := range recorder.Ended() {
+				attrs := traceFields(span.Attributes())
+				switch span.Name() {
+				case "yt-dlp.metadata":
+					final = attrs["error.type"].AsString()
+					if attrs["tldw.yt_dlp.rate_limited"] != attribute.BoolValue(true) ||
+						attrs["tldw.yt_dlp.sign_in_required"] != attribute.BoolValue(tc.signIn) {
+						t.Fatalf("unexpected signals: %v", attrs)
+					}
+				case "youtube.fetch":
+					fetch = attrs["tldw.cooldown.source"].AsString()
+				case "youtube.read":
+					for _, event := range span.Events() {
+						if event.Name == "cooldown.deferred" {
+							fields := traceFields(event.Attributes)
+							deferred = fields["tldw.cooldown.source"].AsString()
+						}
+					}
+				}
+			}
+			if fetch != tc.source || deferred != tc.source || final != tc.final {
+				t.Fatalf("fetch=%q deferred=%q final=%q", fetch, deferred, final)
+			}
+		})
+	}
+}
+
+func TestTraceVersionFollowsExecutableReplacement(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	install := func(version string) {
+		t.Helper()
+		script := "#!/bin/sh\nif [ \"$*\" = '--ignore-config --version' ]; then\n echo probe >> \"$0.calls\"\n echo '" + version + "'\nelse\n echo '{}'\nfi\n"
+		path := filepath.Join(dir, "yt-dlp")
+		if err := os.WriteFile(path+".new", []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".new", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := New(dir, dir, false, true)
+	ref, _ := tldw.ParseVideoRef("dQw4w9WgXcQ")
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	ctx, root := provider.Tracer("test").Start(t.Context(), "request")
+	defer root.End()
+	install("2026.12.12")
+	if _, err := client.FetchMetadata(t.Context(), ref); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "yt-dlp.calls")); !os.IsNotExist(err) {
+		t.Fatal("untraced lookup ran version probe")
+	}
+	want := []string{"2026.12.12", "2026.12.12", "2026.12.17.232812", "unknown"}
+	for i := range want {
+		switch i {
+		case 2:
+			install(want[i])
+		case 3:
+			install("private output")
+		}
+		if _, err := client.FetchMetadata(ctx, ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var versions []string
+	for _, span := range recorder.Ended() {
+		if span.Name() == "yt-dlp.metadata" {
+			attrs := traceFields(span.Attributes())
+			versions = append(versions, attrs["tldw.yt_dlp.version"].AsString())
+		}
+	}
+	if !slices.Equal(versions, want) {
+		t.Fatalf("versions=%v", versions)
+	}
+	if calls, err := os.ReadFile(filepath.Join(dir, "yt-dlp.calls")); err != nil || strings.Count(string(calls), "probe") != 3 {
+		t.Fatalf("version probes=%q err=%v", calls, err)
+	}
 }

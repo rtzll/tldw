@@ -133,6 +133,14 @@ jq -Rc --arg id "$id" 'fromjson? | select(.trace_id == $id)' "$log"
 | `youtube.read` has a `cooldown.deferred` event | The remaining cooldown exceeded this request’s wait budget. Follow `links[].trace_id` and `span_id` to the fetch that established the deadline. |
 | A local `span.start` has no matching `span.end` | That stage started. It may still be running, or the process or log may have been interrupted. |
 
+The `tldw.yt_dlp.version` field identifies the installed release or nightly
+build when available. On a failed subprocess, `error.type` describes the
+final error. The `tldw.yt_dlp.rate_limited` and `tldw.yt_dlp.sign_in_required`
+flags also include earlier diagnostics. Both can be true when a 429 warning
+precedes a sign-in prompt. On `youtube.fetch` and `cooldown.deferred`,
+`tldw.cooldown.source` identifies the active delay as `retry_after`,
+`sign_in_backoff` or `backoff`.
+
 Each completed YouTube `yt-dlp.captions` span includes
 `tldw.caption.player_client`. It identifies which player supplied the selected
 subtitle URL (for example, `tv_samsung` or `web`). A value of `unknown`
@@ -300,8 +308,8 @@ starts a five-minute cooldown. Repeated challenges increase it to 10 and then
 minutes. A sign-in prompt alone does not start a cooldown.
 
 One request checks whether YouTube has recovered when the cooldown expires.
-Each call can retry once and
-spend up to 20 seconds waiting for recovery, subject to its own deadline.
+Each call can retry once and spend up to 20 seconds waiting for recovery,
+subject to its own deadline.
 Longer waits return a suggested retry time. Cached results remain available.
 With tracing enabled, attempts have separate durations and outcomes. Cooldown
 events record the time spent waiting or the budget that forced a deferral.

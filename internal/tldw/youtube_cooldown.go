@@ -71,6 +71,7 @@ const (
 type cooldownWindow struct {
 	until  time.Time
 	origin trace.SpanContext // fetch that established this deadline
+	source string
 }
 
 // YouTubeCooldown coordinates outbound reads in one video adapter. While
@@ -117,9 +118,12 @@ func (c *YouTubeCooldown) runFetch(ctx context.Context, probe *recoveryProbe, at
 	defer telemetry.EndSpan(span)
 	outcome := fetchFailed
 	defer func() {
-		next = c.finish(probe, outcome, limited, span.SpanContext())
+		window := c.finish(probe, outcome, limited, span.SpanContext())
+		next = window.until
 		if outcome == fetchRateLimited {
-			span.SetAttributes(attribute.Int64("tldw.cooldown.remaining_ms", max(0, time.Until(next).Milliseconds())))
+			span.SetAttributes(
+				attribute.String("tldw.cooldown.source", window.source),
+				attribute.Int64("tldw.cooldown.remaining_ms", max(0, time.Until(next).Milliseconds())))
 			if retryAfter := limited.RetryAfter; retryAfter > 0 {
 				span.SetAttributes(attribute.Int64("tldw.retry_after_ms", retryAfter.Milliseconds()))
 			}
@@ -148,7 +152,7 @@ func (c *YouTubeCooldown) admit(ctx context.Context, budget *youtubeReadBudget, 
 			c.mu.Unlock()
 			return nil, nil
 		}
-		origin := c.window.origin
+		origin, source := c.window.origin, c.window.source
 		delay := time.Until(c.window.until)
 		if delay <= 0 && c.phase == cooling {
 			c.phase = probing
@@ -168,7 +172,10 @@ func (c *YouTubeCooldown) admit(ctx context.Context, budget *youtubeReadBudget, 
 			allowance = min(allowance, time.Until(deadline))
 		}
 		if allowance <= 0 || delay > allowance {
-			span.AddEvent("cooldown.deferred", trace.WithAttributes(attribute.Int64("tldw.cooldown.remaining_ms", max(0, delay.Milliseconds())), attribute.Int64("tldw.cooldown.budget_ms", max(0, allowance.Milliseconds()))))
+			span.AddEvent("cooldown.deferred", trace.WithAttributes(
+				attribute.String("tldw.cooldown.source", source),
+				attribute.Int64("tldw.cooldown.remaining_ms", max(0, delay.Milliseconds())),
+				attribute.Int64("tldw.cooldown.budget_ms", max(0, allowance.Milliseconds()))))
 			return nil, &YouTubeRateLimitError{RetryAfter: max(0, delay), Cause: cause}
 		}
 		wait := allowance // When a probe is running, wait for its result.
@@ -189,11 +196,11 @@ func (c *YouTubeCooldown) admit(ctx context.Context, budget *youtubeReadBudget, 
 	}
 }
 
-func (c *YouTubeCooldown) finish(probe *recoveryProbe, outcome fetchOutcome, limited *YouTubeRateLimitError, origin trace.SpanContext) time.Time {
+func (c *YouTubeCooldown) finish(probe *recoveryProbe, outcome fetchOutcome, limited *YouTubeRateLimitError, origin trace.SpanContext) cooldownWindow {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if probe == nil && outcome != fetchRateLimited {
-		return c.window.until // A read already in flight cannot clear a later 429.
+		return c.window // A read already in flight cannot clear a later 429.
 	}
 	if probe != nil {
 		c.phase = cooling // A failed or superseded probe releases the next probe.
@@ -215,15 +222,16 @@ func (c *YouTubeCooldown) finish(probe *recoveryProbe, outcome fetchOutcome, lim
 		} else if probe != nil {
 			c.backoff = min(2*c.backoff, ceiling)
 		}
-		delay := limited.RetryAfter
+		delay, source := limited.RetryAfter, "retry_after"
 		if delay <= 0 {
-			delay = c.backoff
+			delay, source = c.backoff, "sign_in_backoff"
 			if !limited.SignInRequired {
+				source = "backoff"
 				delay = min(delay+rand.N(delay/10), ceiling)
 			}
 		}
 		if next := time.Now().Add(delay); next.After(c.window.until) {
-			c.window = cooldownWindow{until: next, origin: origin}
+			c.window = cooldownWindow{until: next, origin: origin, source: source}
 		}
 	case outcome == fetchSucceeded && probe != nil && c.generation == probe.generation:
 		c.phase = healthy
@@ -234,7 +242,7 @@ func (c *YouTubeCooldown) finish(probe *recoveryProbe, outcome fetchOutcome, lim
 		close(c.changed)
 	}
 	c.changed = make(chan struct{})
-	return c.window.until
+	return c.window
 }
 
 // Add at most one link per observed deadline owner in this admission loop.
