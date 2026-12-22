@@ -215,6 +215,13 @@ func mcpTextResult(text string) *mcp.CallToolResult {
 	}
 }
 
+// The typed tool handler leaves StructuredContent empty on error results.
+// Populate it explicitly so retry guidance stays available to MCP clients.
+func mcpStructuredError(result *mcp.CallToolResult, output any) *mcp.CallToolResult {
+	result.StructuredContent = output
+	return result
+}
+
 // Return a tool error with structured guidance for clients that can retry.
 // The delay is shared across videos and includes any remaining partial second.
 func youtubeRetry(err error) (*mcp.CallToolResult, int) {
@@ -241,7 +248,8 @@ func (s *MCPServer) handleGetMetadata(ctx context.Context, _ *mcp.CallToolReques
 	metadata, err := s.engine.MetadataFor(ctx, parsed)
 	if err != nil {
 		if result, seconds := youtubeRetry(err); result != nil {
-			return result, mcpMetadataResult{Status: "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds}, nil
+			output := mcpMetadataResult{Status: "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds}
+			return mcpStructuredError(result, output), output, nil
 		}
 		return nil, zero, fmt.Errorf("metadata error: %w", err)
 	}
@@ -337,10 +345,11 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 	structured, err := s.engine.Transcript(ctx, parsed, request)
 	if err != nil {
 		if result, seconds := youtubeRetry(err); result != nil {
-			return result, mcpCaptionOutput{
+			output := mcpCaptionOutput{
 				mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL(), IncludeTimestamps: includeTimestamps},
 				Status:              "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds,
-			}, nil
+			}
+			return mcpStructuredError(result, output), output, nil
 		}
 		if request == tldw.CaptionsOrCachedHex && tldw.CanOfferPaidTranscription(err) {
 			job, waitInline, err := s.beginHexJob(lifetime, ctx, parsed)
@@ -378,7 +387,7 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 			}
 			result := mcpTextResult(message)
 			result.IsError = true
-			return result, output, nil
+			return mcpStructuredError(result, output), output, nil
 		}
 		return nil, zero, fmt.Errorf("getting transcript: %w", err)
 	}

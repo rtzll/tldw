@@ -9,8 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/charmbracelet/glamour"
-	"github.com/muesli/termenv"
+	"charm.land/glamour/v2"
+	"charm.land/lipgloss/v2"
 	"golang.org/x/term"
 )
 
@@ -70,10 +70,13 @@ func renderMarkdown(output io.Writer, content string) (string, error) {
 	} else if width > 10 {
 		width -= 4
 	}
+	style := "light"
+	if lipgloss.HasDarkBackground(os.Stdin, f) {
+		style = "dark"
+	}
 	renderer, err := glamour.NewTermRenderer(
-		glamour.WithAutoStyle(),
+		glamour.WithStandardStyle(style),
 		glamour.WithWordWrap(width),
-		glamour.WithColorProfile(termenv.EnvColorProfile()),
 	)
 	if err != nil {
 		return "", fmt.Errorf("creating terminal renderer: %w", err)
@@ -93,6 +96,6 @@ func writeSummary(output io.Writer, markdown string) error {
 	if !strings.HasSuffix(rendered, "\n") {
 		rendered += "\n"
 	}
-	_, err = io.WriteString(output, rendered)
+	_, err = lipgloss.Fprint(output, rendered)
 	return err
 }
