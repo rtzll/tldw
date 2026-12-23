@@ -1,0 +1,118 @@
+# Connect tldw to an assistant
+
+Install `tldw` with `brew install rtzll/tap/tldw`. Its Model Context Protocol
+(MCP) server gives your assistant video transcripts and metadata. The assistant
+writes the summary or answers your questions. Reading existing captions
+through `tldw` requires no OpenAI API key.
+
+## Claude Desktop
+
+```bash
+tldw mcp setup-claude
+```
+
+This adds `tldw` to your existing `claude_desktop_config.json` and preserves
+other servers. Restart Claude Desktop, then try asking:
+
+> Use tldw to summarize https://youtu.be/tAP1eZYEuKA
+
+![Claude reading video metadata and captions with tldw](../assets/claude-tldw-screenshot.png)
+
+## ChatGPT
+
+OpenAI Secure MCP Tunnel connects ChatGPT to your local `tldw mcp` server
+without exposing a public HTTP endpoint. You'll need a tunnel ID from
+OpenAI Platform and a runtime API key for the tunnel.
+
+### Start the tunnel
+
+The `just` commands use this repository's `Justfile`. Run them from a local
+checkout. If you already have one, skip the clone and use that directory.
+
+```bash
+brew install openai/tools/tunnel-client just
+git clone https://github.com/rtzll/tldw.git
+cd tldw
+
+export CONTROL_PLANE_API_KEY="sk-..."  # OpenAI runtime API key
+export TLDW_TUNNEL_ID="tunnel_..."     # From Platform tunnel settings
+
+just tunnel-init
+just tunnel-doctor
+just tunnel-run
+```
+
+Open **ChatGPT → Settings → Connectors → Create**, choose **Tunnel**, and
+select or paste your tunnel ID. Keep `just tunnel-run` running while you
+use the connector. To reuse a summary prompt, save it in a ChatGPT Project
+and enable the connector in chats from that project.
+
+### Run at login on macOS
+
+Stop the foreground `just tunnel-run` with Ctrl+C first. Run
+`just tunnel-launchd-install` to store the runtime key in Keychain and start
+both the local HTTP MCP server and the tunnel at login.
+
+After upgrading `tldw` or `openai/tools/tunnel-client`, run
+`just tunnel-launchd-restart` to load the new binary. Use
+`just tunnel-launchd-status` to check the service. Set `TLDW_TUNNEL_CLIENT`
+if you use a non-Homebrew tunnel client.
+
+### Change the tunnel configuration
+
+By default, the MCP server listens on `127.0.0.1:8765` and the tunnel
+client's health and UI listener uses `127.0.0.1:8080`. Set
+`TLDW_MCP_HTTP_HOST` or `TLDW_MCP_HTTP_PORT` before `just tunnel-init`
+to change the MCP address.
+
+For an existing profile, `just tunnel-update` opens the MCP URL and health
+address in `$VISUAL` or `$EDITOR`. The client validates the edited profile
+before reinstalling the background service.
+
+The foreground commands and launchd look for profiles in
+`TLDW_TUNNEL_PROFILE_DIR`, then `TUNNEL_CLIENT_PROFILE_DIR`, then
+`$XDG_CONFIG_HOME/tunnel-client` (usually `~/.config/tunnel-client`).
+
+## Other MCP clients
+
+Use `tldw` as the command and `mcp` as its argument for stdio. For a local
+HTTP server, run `tldw mcp --transport=http` and connect to
+`http://127.0.0.1:8765/mcp`.
+
+## Tools
+
+All three tools accept YouTube videos and public X posts with one video.
+
+| Tool | When to use it |
+| --- | --- |
+| `get_youtube_transcript` | Start here for a transcript, summary, or question about a video. |
+| `get_youtube_metadata` | Check video details and caption availability. |
+| `transcribe_video_paid` | Transcribe audio with OpenAI when captions are missing. Ask for explicit approval of the cost first. Requires `OPENAI_API_KEY` on the server. |
+
+Set `include_metadata=true` on `get_youtube_transcript` to get the transcript
+and available details such as title, channel, and chapters in one call.
+Set `include_timestamps=true` for timestamped caption lines.
+
+When YouTube limits reads, the metadata and transcript tools return a tool
+error with `status: "unavailable"`, `reason: "rate_limited"`, and
+`retry_after_seconds`. Wait that long before retrying any uncached YouTube
+lookup on this server. Cached results remain available.
+
+## Local transcription with Hex
+
+Install the [Hex CLI](https://github.com/anomalyco/hex/blob/v3.6.1/docs/cli.md)
+and a speech model on the machine running `tldw`. Set
+`transcription_backend = "hex"` in [config.toml](cli.md#configuration) and
+restart the server, or run `tldw mcp --transcription-backend=hex`.
+
+The server tries captions first. If it confirms they are missing and you
+omitted timestamps, Hex transcribes the audio as plain text.
+
+- For `pending`, call the same tool with the same URL after `retry_after_seconds`.
+  Repeated calls share the job or read the cached transcript.
+- For `queue_full`, wait for the suggested retry interval. The server accepts
+  eight jobs at a time. Two can prepare audio concurrently and one can run Hex.
+  Caption lookups and cached reads continue independently.
+
+Restarting the server stops unfinished jobs. Completed transcripts stay in
+the cache. See [Troubleshooting](troubleshooting.md) for failed or slow calls.

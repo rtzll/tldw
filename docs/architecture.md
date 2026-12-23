@@ -126,7 +126,7 @@ include elapsed time, outcome, attributes, events, and causal links when
 present. OTLP batches completed spans and gets a bounded flush on shutdown.
 Tracing records all spans when either sink is configured. Local files are
 append-only and retention is managed by the operator.
-[Provider and export](../internal/telemetry/runtime.go)
+[Provider and export](../internal/telemetry/runtime.go) · [Reading traces](troubleshooting.md#trace-a-failed-mcp-request)
 
 Use stable operation names and bounded failure categories. Video IDs, caption
 languages, subprocess exit codes and HTTP statuses are useful diagnostic
@@ -164,10 +164,16 @@ original first-seen time across concurrent updates. [Filesystem store](../intern
 - `go test -race ./...` checks concurrent paths under the race detector.
 - `just fuzz` exercises reference and subtitle parsers with bounded fuzz runs.
 - `just lint` runs the repository lint gate.
-- `just smoke-transcription` builds the real binary and fetches the README
-  video's captions independently through the CLI and HTTP MCP. A CLI read of
-  the MCP cache must exactly reproduce its timestamped result. It also checks
-  captioned and uncaptioned X posts through both transports.
+- `just smoke-transcription` builds the real binary and fetches captions for
+  the [example video](../README.md#try-it-in-the-terminal) independently
+  through the CLI and HTTP MCP. With yt-dlp off its path, the CLI must reproduce
+  the timestamped MCP result exactly from the cache. Set `TLDW_SMOKE_VIDEO_URL`
+  to change the YouTube fixture.
+
+The smoke suite uses isolated temporary XDG directories and free captions.
+It also checks two public X posts with a cold cache for each transport. The
+captioned post must produce matching text. The uncaptioned post must return
+paid opt-in guidance.
 
 The smoke test is opt-in because it requires `yt-dlp` and network access. Pull
 requests and pushes to `main` run module tidiness, tests, race tests, and lint

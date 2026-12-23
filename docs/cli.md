@@ -1,0 +1,138 @@
+# CLI and configuration
+
+Install with `brew install rtzll/tap/tldw`. Homebrew also installs `yt-dlp`
+and `ffmpeg`. Run `tldw --help` for the command list or `tldw <command> --help`
+for details.
+
+## Get a transcript
+
+Existing captions are free to read. Pass a YouTube URL, a video ID, or a
+public X post containing one video.
+
+```bash
+tldw transcribe "https://youtu.be/tAP1eZYEuKA"
+tldw transcribe "https://x.com/AmpCode/status/2123051353505443912"
+tldw transcribe tAP1eZYEuKA --timestamps
+tldw transcribe tAP1eZYEuKA -o transcript.txt
+tldw cp tAP1eZYEuKA  # Copy the transcript to the clipboard
+```
+
+`--timestamps` requires captions with timing data. Omit it for plain text.
+The CLI and [MCP server](mcp.md) share a local transcript cache.
+
+## Videos without captions
+
+Choose how to transcribe the audio if `tldw` confirms that captions are missing:
+
+- **Local:** Install the [Hex CLI](https://github.com/anomalyco/hex/blob/v3.6.1/docs/cli.md)
+  and a speech model. Hex runs on your machine without an OpenAI API key.
+- **Paid:** Set `OPENAI_API_KEY` and pass `--allow-paid-transcription` to
+  send audio to OpenAI for transcription with `gpt-transcribe`.
+
+```bash
+tldw transcribe tAP1eZYEuKA --transcription-backend=hex
+tldw transcribe tAP1eZYEuKA --allow-paid-transcription
+```
+
+Both options also work with `tldw cp` and summaries. They produce plain text.
+`--transcription-backend=off` disables a configured Hex fallback for one run.
+`--allow-paid-transcription` selects OpenAI for that run even if Hex is configured.
+Download errors and [rate limits](troubleshooting.md#youtube-rate-limits)
+never trigger paid transcription.
+
+## Summarize a video or playlist
+
+CLI summaries require an OpenAI API key, even when you get the transcript
+from captions or Hex. The terminal renders Markdown. Redirect the output to
+save the Markdown source.
+
+```bash
+export OPENAI_API_KEY="your-key"
+tldw "https://youtu.be/tAP1eZYEuKA"
+tldw tAP1eZYEuKA -p "List the main findings: {{.Transcript}}" > notes.md
+tldw "https://youtube.com/playlist?list=PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq"
+```
+
+Use a playlist URL to summarize the whole playlist. A video URL with a
+`list` parameter selects only that video. Transcript and metadata commands
+accept individual videos.
+
+![A Markdown summary rendered in the terminal](../assets/cli-tldw-screenshot.png)
+
+## Inspect video details and library stats
+
+```bash
+tldw metadata "https://youtu.be/tAP1eZYEuKA" --pretty
+tldw metadata tAP1eZYEuKA -o metadata.json
+tldw metadata tAP1eZYEuKA --refresh  # Bypass the metadata cache
+tldw stats
+tldw stats --period month --group-by day
+tldw stats --period week --json
+```
+
+`tldw stats` adds up the runtime of unique videos in your local metadata
+library. Filter by `today`, `week`, `month`, or `all`. Group results by
+`day`, `week`, or `month`.
+
+## Configuration
+
+Run `tldw paths` to find the config, data, and cache directories. Edit
+`config.toml` in the config directory to set defaults:
+
+```toml
+openai_api_key = "your-key"
+tldr_model = "gpt-6-luna"
+# transcription_backend = "hex"
+transcription_timeout = "10m"
+prompt = "tldr: {{.Transcript}}"
+```
+
+You can also use environment variables:
+
+```bash
+export OPENAI_API_KEY="your-key"
+export TLDW_TLDR_MODEL="gpt-6-luna"
+export TLDW_TRANSCRIPTION_BACKEND="hex"
+export TLDW_PROMPT="tldr: {{.Transcript}}"
+```
+
+The CLI checks `--model`, `TLDW_TLDR_MODEL`, then `tldr_model` in that order.
+The default for a missing or blank setting is GPT-6 Luna (`gpt-6-luna`).
+An unsupported model produces an error.
+
+To change the default summary prompt, edit `prompt.txt` in the config
+directory. A `prompt` setting or `--prompt` flag can supply a template or
+a path to one. Templates can use `{{.Transcript}}`, `{{.Title}}`,
+`{{.Channel}}`, and `{{.Description}}`.
+
+## Using tldw in scripts
+
+Results go to stdout. Prompts, progress, and verbose logs go to stderr.
+`tldw --version` and `tldw version` work before configuration. `-v` enables
+verbose output.
+
+Summaries prompt for paid transcription only when stdin and stderr are
+terminals. Each playlist prompt covers one video. Redirecting stdout alone
+still allows prompts. CI and `--non-interactive` disable them.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success, including an empty statistics report |
+| `1` | Operational failure or partial result |
+| `2` | Invalid arguments or required confirmation unavailable |
+| `130` | Ctrl+C or declining a confirmation required to finish |
+| `128 + signal` | Termination by signal, e.g. `143` for SIGTERM on Unix |
+
+`metadata` and `stats --json` return a JSON error on stderr with `status`,
+`reason`, and `message`. A partial `stats --json` report returns the available
+totals, `incomplete: true`, and `warnings` on stdout and exits `1`.
+
+A partial playlist exits `1`, with the summary on stdout and skipped videos
+on stderr. With prompts disabled and no paid opt-in, `tldw` summarizes the
+available videos. If every video needs paid transcription, it exits `2`
+and explains how to authorize it.
+
+For `metadata` and `transcribe`, `-o -` writes to stdout. A named file appears
+atomically after the command succeeds. Pass `--force` to replace an existing
+regular file. New exports have owner-only permissions on Unix. Replacements
+preserve the file's permission bits. Use `-o ./-` for a file literally named `-`.
