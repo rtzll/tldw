@@ -81,13 +81,13 @@ HTTP server, run `tldw mcp --transport=http` and connect to
 
 ## Tools
 
-All three tools accept YouTube videos and public X posts with one video.
+By default the server exposes two tools. Both accept YouTube videos and
+public X posts with one video.
 
 | Tool | When to use it |
 | --- | --- |
 | `get_youtube_transcript` | Start here for a transcript, summary, or question about a video. |
 | `get_youtube_metadata` | Check video details and caption availability. |
-| `transcribe_video_paid` | Transcribe audio with OpenAI when captions are missing. Ask for explicit approval of the cost first. Requires `OPENAI_API_KEY` on the server. |
 
 Set `include_metadata=true` on `get_youtube_transcript` to get the transcript
 and available details such as title, channel, and chapters in one call.
@@ -97,6 +97,34 @@ When YouTube limits reads, the metadata and transcript tools return a tool
 error with `status: "unavailable"`, `reason: "rate_limited"`, and
 `retry_after_seconds`. Wait that long before retrying any uncached YouTube
 lookup on this server. Cached results remain available.
+
+## Optional paid transcription
+
+Starting with v0.31.0, `transcribe_video_paid` is **off by default**, even
+when the server has an OpenAI API key. After upgrading, restart the server
+and refresh the tool list in your assistant. With paid transcription off,
+missing captions return `unavailable` unless you have enabled [Hex](#local-transcription-with-hex).
+
+To enable paid transcription, provide `OPENAI_API_KEY` to the server or
+set `openai_api_key` in its configuration. Add this to the `config.toml`
+shown by `tldw paths` and restart the server:
+
+```toml
+mcp_allow_paid_transcription = true
+```
+
+You can also set `TLDW_MCP_ALLOW_PAID_TRANSCRIPTION=true` or start one
+server with `tldw mcp --allow-paid-transcription`. The flag overrides the
+environment, which overrides the file. Use `--allow-paid-transcription=false`
+to disable it for one run. MCP ignores configuration files in the working
+directory unless you select one with `--config`. An explicit opt-in without
+a key stops server startup with a configuration error.
+
+The tool sends audio to OpenAI and can incur charges. Enable it only for
+trusted clients. When captions are missing, `approval_required` tells the
+assistant to ask before calling the tool. The client handles per-video
+approval; the server setting grants access to every connected client.
+This setting has no effect on [CLI transcription](cli.md#videos-without-captions).
 
 ## Local transcription with Hex
 

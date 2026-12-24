@@ -16,6 +16,9 @@ transcription_timeout = "10m" # Timeout for each Hex processing stage or for pai
 # Optional audio fallback when captions are unavailable.
 # transcription_backend = "hex"
 
+# Expose transcribe_video_paid to MCP clients. Requires an OpenAI API key.
+# mcp_allow_paid_transcription = true
+
 # Verbose mode (enables additional logging)
 verbose = false
 

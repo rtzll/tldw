@@ -83,6 +83,9 @@ probes for recovery when the delay expires. Its success can reopen access only
 if no newer rate limit has arrived. Each transcript request also has a bounded
 wait across its metadata and caption reads. [YouTube cooldown](../internal/tldw/youtube_cooldown.go)
 
+MCP registers the paid tool only on [explicit opt-in](mcp.md#optional-paid-transcription).
+The CLI can read cached paid transcripts without a key. On a miss, the engine
+checks the paid adapter's configuration before downloading audio.
 Paid transcription prepares and size-checks every audio chunk before the first
 upload. The request owns its temporary split directories and cleans them up on
 every exit. The downloaded source audio stays in the cache. [Audio preparation](../internal/openai/client.go)

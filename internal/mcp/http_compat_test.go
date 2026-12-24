@@ -57,8 +57,13 @@ func TestMCPHTTPProtocolCompatibility(t *testing.T) {
 					// No session ID is sent, for either protocol generation.
 					var listed mcp.ListToolsResult
 					requestCompatibilityMCP(t, endpoint, version, "tools/list", nil, &listed)
-					if len(listed.Tools) != 3 {
-						t.Fatalf("tools/list returned %d tools, want 3", len(listed.Tools))
+					if len(listed.Tools) != 2 {
+						t.Fatalf("tools/list returned %d tools, want 2", len(listed.Tools))
+					}
+					for _, tool := range listed.Tools {
+						if tool.Name == "transcribe_video_paid" {
+							t.Fatal("paid tool registered by default")
+						}
 					}
 					var result mcp.CallToolResult
 					requestCompatibilityMCP(t, endpoint, version, "tools/call", map[string]any{

@@ -16,16 +16,17 @@ import (
 // Config holds application settings
 type Config struct {
 	// User configurable settings
-	TLDRModel            string
-	TranscriptsDir       string
-	SummaryTimeout       time.Duration
-	TranscriptionTimeout time.Duration
-	TranscriptionBackend string
-	Verbose              bool
-	Quiet                bool
-	OpenAIAPIKey         string
-	Prompt               string
-	MCPLogEnabled        bool
+	TLDRModel                 string
+	TranscriptsDir            string
+	SummaryTimeout            time.Duration
+	TranscriptionTimeout      time.Duration
+	TranscriptionBackend      string
+	Verbose                   bool
+	Quiet                     bool
+	OpenAIAPIKey              string
+	Prompt                    string
+	MCPLogEnabled             bool
+	MCPAllowPaidTranscription bool
 
 	// Fixed XDG paths (not configurable)
 	ConfigDir string
@@ -89,6 +90,16 @@ func EnsureDefaultPrompt(configDir string) error {
 
 // InitConfig initializes Viper and loads configuration
 func InitConfig(configFile string) (*Config, error) {
+	return initConfig(configFile, true)
+}
+
+// InitMCPConfig only trusts the user's configuration or an explicit --config.
+// Starting a server in a project directory must not opt it into paid work.
+func InitMCPConfig(configFile string) (*Config, error) {
+	return initConfig(configFile, false)
+}
+
+func initConfig(configFile string, searchWorkingDir bool) (*Config, error) {
 	// XDG standard directories
 	configDir := filepath.Join(xdg.ConfigHome, "tldw")
 	dataDir := filepath.Join(xdg.DataHome, "tldw")
@@ -111,6 +122,7 @@ func InitConfig(configFile string) (*Config, error) {
 	v.SetDefault("quiet", false)
 	v.SetDefault("prompt", "") // empty => use default prompt template
 	v.SetDefault("mcp_log_enabled", false)
+	v.SetDefault("mcp_allow_paid_transcription", false)
 
 	// Set config name and paths.
 	if configFile != "" {
@@ -119,7 +131,9 @@ func InitConfig(configFile string) (*Config, error) {
 		v.SetConfigName("config")
 		v.SetConfigType("toml")
 		v.AddConfigPath(configDir)
-		v.AddConfigPath(".")
+		if searchWorkingDir {
+			v.AddConfigPath(".")
+		}
 	}
 
 	// Environment variables.
@@ -149,16 +163,17 @@ func InitConfig(configFile string) (*Config, error) {
 	// Create config struct from viper
 	config := &Config{
 		// User configurable settings.
-		TLDRModel:            model,
-		TranscriptsDir:       v.GetString("transcripts_dir"),
-		SummaryTimeout:       v.GetDuration("summary_timeout"),
-		TranscriptionTimeout: v.GetDuration("transcription_timeout"),
-		TranscriptionBackend: v.GetString("transcription_backend"),
-		Verbose:              v.GetBool("verbose"),
-		Quiet:                v.GetBool("quiet"),
-		OpenAIAPIKey:         v.GetString("openai_api_key"),
-		Prompt:               v.GetString("prompt"),
-		MCPLogEnabled:        v.GetBool("mcp_log_enabled"),
+		TLDRModel:                 model,
+		TranscriptsDir:            v.GetString("transcripts_dir"),
+		SummaryTimeout:            v.GetDuration("summary_timeout"),
+		TranscriptionTimeout:      v.GetDuration("transcription_timeout"),
+		TranscriptionBackend:      v.GetString("transcription_backend"),
+		Verbose:                   v.GetBool("verbose"),
+		Quiet:                     v.GetBool("quiet"),
+		OpenAIAPIKey:              v.GetString("openai_api_key"),
+		Prompt:                    v.GetString("prompt"),
+		MCPLogEnabled:             v.GetBool("mcp_log_enabled"),
+		MCPAllowPaidTranscription: v.GetBool("mcp_allow_paid_transcription"),
 
 		// Fixed XDG paths.
 		ConfigDir: configDir,

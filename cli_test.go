@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rtzll/tldw/internal/store"
 	"github.com/rtzll/tldw/internal/tldw"
 )
@@ -90,6 +91,92 @@ func TestCLIErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMCPPaidTranscriptionOptIn(t *testing.T) {
+	t.Parallel()
+	const id = "dQw4w9WgXcQ"
+	for _, tc := range []struct {
+		name       string
+		configPath string
+		env        string
+		flags      []string
+		enabled    bool
+	}{
+		{name: "key alone"},
+		{name: "working directory ignored", configPath: "config.toml"},
+		{name: "user config", configPath: "config/tldw/config.toml", enabled: true},
+		{name: "explicit config", configPath: "custom.toml", flags: []string{"--config", "custom.toml"}, enabled: true},
+		{name: "environment", env: "true", enabled: true},
+		{name: "environment disables config", configPath: "config/tldw/config.toml", env: "false"},
+		{name: "flag overrides environment", env: "false", flags: []string{"--allow-paid-transcription"}, enabled: true},
+		{name: "negative flag", env: "true", flags: []string{"--allow-paid-transcription=false"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tc.configPath != "" {
+				path := filepath.Join(dir, tc.configPath)
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("mcp_allow_paid_transcription = true\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cache := store.NewFile(filepath.Join(dir, "data", "tldw", "transcripts"))
+			if err := cache.SaveMetadata(id, &tldw.VideoMetadata{Channel: "Example"}); err != nil {
+				t.Fatal(err)
+			}
+			cmd := cliCommand(t, dir, append([]string{"mcp"}, tc.flags...)...)
+			cmd.Env = append(cmd.Env, "TLDW_MCP_ALLOW_PAID_TRANSCRIPTION="+tc.env)
+			client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+			session, err := client.Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = session.Close() }()
+			list, err := session.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var advertised bool
+			for _, tool := range list.Tools {
+				if tool.Name == "transcribe_video_paid" {
+					advertised = true
+				}
+			}
+			if advertised != tc.enabled {
+				t.Fatalf("paid tool advertised=%v, want %v", advertised, tc.enabled)
+			}
+			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+				Name: "get_youtube_transcript", Arguments: map[string]any{"url": id},
+			})
+			if err != nil || !res.IsError {
+				t.Fatalf("missing captions: result=%v err=%v", res, err)
+			}
+			output, _ := res.StructuredContent.(map[string]any)
+			wantStatus := "unavailable"
+			if tc.enabled {
+				wantStatus = "approval_required"
+			}
+			data, _ := json.Marshal(res)
+			if output["status"] != wantStatus || output["reason"] != "captions_unavailable" ||
+				(output["next_tool"] == "transcribe_video_paid") != tc.enabled ||
+				bytes.Contains(data, []byte("transcribe_video_paid")) != tc.enabled {
+				t.Fatalf("missing caption guidance: %s", data)
+			}
+		})
+	}
+}
+
+func TestMCPPaidOptInRequiresKey(t *testing.T) {
+	t.Parallel()
+	cmd := cliCommand(t, t.TempDir(), "mcp", "--allow-paid-transcription")
+	cmd.Env = append(cmd.Env, "OPENAI_API_KEY=")
+	if out, diag, code := runCLI(t, cmd); code != 1 || out != "" || !strings.Contains(diag, "API key is required") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, diag)
 	}
 }
 

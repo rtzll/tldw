@@ -128,8 +128,8 @@ func TestSingleVideoXPostsThroughCLIAndMCP(t *testing.T) {
 				t.Logf("Fetched %d bytes of captions in %v via CLI and %v via MCP", len(mcpText), cliTime.Round(time.Millisecond), mcpTime.Round(time.Millisecond))
 			} else {
 				if cliErr == nil || !strings.Contains(cliError.String(), "--allow-paid-transcription") ||
-					!result.IsError || !strings.Contains(mcpText, "transcribe_video_paid") {
-					t.Fatalf("expected paid opt-in offers. CLI: %v %.300s; MCP: %.300s", cliErr, cliError.String(), mcpText)
+					!result.IsError || strings.Contains(mcpText, "transcribe_video_paid") || !strings.Contains(mcpText, "Captions are unavailable") {
+					t.Fatalf("expected only the CLI to offer paid transcription. CLI: %v %.300s; MCP: %.300s", cliErr, cliError.String(), mcpText)
 				}
 				t.Logf("MCP returned %s", mcpText)
 			}
@@ -182,6 +182,7 @@ func isolatedXDG(t *testing.T, name string) []string {
 	t.Helper()
 	base := filepath.Join(t.TempDir(), name)
 	return []string{
+		"TLDW_MCP_ALLOW_PAID_TRANSCRIPTION=false",
 		"XDG_CONFIG_HOME=" + filepath.Join(base, "config"),
 		"XDG_DATA_HOME=" + filepath.Join(base, "data"),
 		"XDG_CACHE_HOME=" + filepath.Join(base, "cache"),

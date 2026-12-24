@@ -41,6 +41,8 @@ Both options also work with `tldw cp` and summaries. They produce plain text.
 Download errors and [rate limits](troubleshooting.md#youtube-rate-limits)
 never trigger paid transcription.
 
+The MCP server has a [separate opt-in for paid transcription](mcp.md#optional-paid-transcription).
+
 ## Summarize a video or playlist
 
 CLI summaries require an OpenAI API key, even when you get the transcript

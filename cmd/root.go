@@ -72,11 +72,15 @@ or by editing the config file at $XDG_CONFIG_HOME/tldw/config.toml.`,
 }
 
 func loadConfig(cmd *cobra.Command, _ []string) error {
+	return loadCommandConfig(cmd, internal.InitConfig)
+}
+
+func loadCommandConfig(cmd *cobra.Command, initConfig func(string) (*internal.Config, error)) error {
 	configFile, err := cmd.Root().PersistentFlags().GetString("config")
 	if err != nil {
 		return fmt.Errorf("reading config flag: %w", err)
 	}
-	config, err = internal.InitConfig(configFile)
+	config, err = initConfig(configFile)
 	if err != nil {
 		return fmt.Errorf("initializing configuration: %w", err)
 	}

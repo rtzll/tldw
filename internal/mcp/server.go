@@ -23,11 +23,12 @@ import (
 
 // MCPServer wraps the MCP server and application dependencies
 type MCPServer struct {
-	engine  MCPApplication
-	log     *slog.Logger
-	tracer  trace.Tracer
-	version string
-	hexJobs *hexJobs
+	engine                 MCPApplication
+	log                    *slog.Logger
+	tracer                 trace.Tracer
+	version                string
+	hexJobs                *hexJobs
+	allowPaidTranscription bool
 }
 
 type MCPApplication interface {
@@ -40,7 +41,7 @@ const (
 
 	mcpGetMetadataDescription       = "Get video details such as title, channel, duration, and caption availability for a YouTube video or single-video X post."
 	mcpGetTranscriptDescription     = "Get existing captions for a YouTube video or single-video X post (FREE). Call this tool directly for a transcript or summary. It checks caption availability automatically."
-	mcpHexTranscriptDescription     = "Get a transcript for a YouTube video or single-video X post. Call this first. Checks captions, then uses Hex on the tldw server when captions are unavailable and timestamps are omitted. If status is pending, call this tool again with the same URL after retry_after_seconds. Paid OpenAI transcription is a separate tool and requires user approval."
+	mcpHexTranscriptDescription     = "Get a transcript for a YouTube video or single-video X post. Call this first. Checks captions, then uses Hex on the tldw server when captions are unavailable and timestamps are omitted. If status is pending, call this tool again with the same URL after retry_after_seconds."
 	mcpPaidTranscriptionDescription = "Transcribe a YouTube video or single-video X post using OpenAI's gpt-transcribe model (PAID). Requires OPENAI_API_KEY. Use only when captions are unavailable and the user explicitly approves the cost."
 )
 
@@ -104,8 +105,15 @@ type mcpCaptionOutput struct {
 	NextTool          string             `json:"next_tool,omitempty" jsonschema:"Paid tool to offer for explicit user approval"`
 }
 
-// NewMCPServer creates a new MCP server instance
-func NewMCPServer(engine MCPApplication, version string, logger *slog.Logger, tracer trace.Tracer) *MCPServer {
+type Option func(*MCPServer)
+
+// WithPaidTranscription exposes the separate paid tool on both transports.
+func WithPaidTranscription() Option {
+	return func(s *MCPServer) { s.allowPaidTranscription = true }
+}
+
+// NewMCPServer creates a server with only free tools unless explicitly enabled.
+func NewMCPServer(engine MCPApplication, version string, logger *slog.Logger, tracer trace.Tracer, options ...Option) *MCPServer {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
@@ -113,6 +121,9 @@ func NewMCPServer(engine MCPApplication, version string, logger *slog.Logger, tr
 		tracer = noop.NewTracerProvider().Tracer("mcp")
 	}
 	server := &MCPServer{engine: engine, version: version, log: logger, tracer: tracer}
+	for _, option := range options {
+		option(server)
+	}
 	if app, ok := engine.(interface{ HexEnabled() bool }); ok && app.HexEnabled() {
 		server.hexJobs = &hexJobs{}
 	}
@@ -191,7 +202,9 @@ func (s *MCPServer) registerTools(ctx context.Context, server *mcp.Server) {
 		return s.handleGetTranscript(callCtx, ctx, input)
 	})
 
-	// transcribe_video_paid tool (paid - creates transcript using AI)
+	if !s.allowPaidTranscription {
+		return
+	}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "transcribe_video_paid",
 		Description: mcpPaidTranscriptionDescription,
@@ -379,11 +392,14 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 		}
 		if errors.Is(err, tldw.ErrCaptionsUnavailable) {
 			output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL(), IncludeTimestamps: includeTimestamps}}
-			message := fmt.Sprintf("%v. Offer transcribe_video_paid for a plain-text transcript (paid) and ask for confirmation first.", err)
-			output.Status, output.Reason, output.NextTool = "approval_required", "captions_unavailable", "transcribe_video_paid"
+			message := "Captions are unavailable for this video."
+			output.Status, output.Reason = "unavailable", "captions_unavailable"
 			if includeTimestamps {
-				output.Status, output.Reason, output.NextTool = "unavailable", "timestamps_unavailable", ""
-				message = fmt.Sprintf("%v. Retry with include_timestamps omitted for a plain-text transcript.", err)
+				output.Reason = "timestamps_unavailable"
+				message = "Timestamps are unavailable. Retry with include_timestamps omitted for a plain-text transcript."
+			} else if s.allowPaidTranscription && tldw.CanOfferPaidTranscription(err) {
+				output.Status, output.NextTool = "approval_required", "transcribe_video_paid"
+				message += " Offer transcribe_video_paid for a plain-text transcript (paid) and ask for confirmation first."
 			}
 			result := mcpTextResult(message)
 			result.IsError = true

@@ -40,7 +40,7 @@ func (stub *applicationStub) Transcript(_ context.Context, _ tldw.ContentRef, re
 }
 
 func TestMCPToolsDeclareSchemasAndAnnotations(t *testing.T) {
-	server := NewMCPServer(&applicationStub{}, "test-build", nil, nil)
+	server := NewMCPServer(&applicationStub{}, "test-build", nil, nil, WithPaidTranscription())
 	ctx, clientSession := connectTestMCPClient(t, server)
 
 	res, err := clientSession.ListTools(ctx, nil)
@@ -307,6 +307,17 @@ func TestMCPTranscriptWithMetadata(t *testing.T) {
 	}
 }
 
+func TestMCPDisabledPaidToolCannotBeCalled(t *testing.T) {
+	app := &applicationStub{}
+	ctx, session := connectTestMCPClient(t, NewMCPServer(app, "test-build", nil, nil))
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "transcribe_video_paid", Arguments: map[string]any{"url": "dQw4w9WgXcQ"},
+	})
+	if err == nil && !result.IsError || app.transcriptCalls != 0 {
+		t.Fatalf("disabled tool: result=%+v err=%v calls=%d", result, err, app.transcriptCalls)
+	}
+}
+
 func TestMCPPaidTranscriptionReturnsTextAndStructuredContent(t *testing.T) {
 	app := &applicationStub{}
 	paid, err := tldw.NewPaidTranscript("dQw4w9WgXcQ", "paid transcript")
@@ -315,7 +326,7 @@ func TestMCPPaidTranscriptionReturnsTextAndStructuredContent(t *testing.T) {
 	}
 	app.transcript = paid
 
-	server := NewMCPServer(app, "test-build", nil, nil)
+	server := NewMCPServer(app, "test-build", nil, nil, WithPaidTranscription())
 	ctx, clientSession := connectTestMCPClient(t, server)
 
 	result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
@@ -355,7 +366,7 @@ func TestMCPPaidTranscriptionReturnsTextAndStructuredContent(t *testing.T) {
 func TestMCPPaidTranscriptionRejectsTimestampsBeforeDownload(t *testing.T) {
 	app := &applicationStub{}
 
-	server := NewMCPServer(app, "test-build", nil, nil)
+	server := NewMCPServer(app, "test-build", nil, nil, WithPaidTranscription())
 	ctx, clientSession := connectTestMCPClient(t, server)
 
 	result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
@@ -403,7 +414,7 @@ func TestMCPTranscriptDoesNotMislabelApplicationFailures(t *testing.T) {
 }
 
 func TestMCPHTTPTransportServesTools(t *testing.T) {
-	server := NewMCPServer(&applicationStub{}, "test-build", nil, nil)
+	server := NewMCPServer(&applicationStub{}, "test-build", nil, nil, WithPaidTranscription())
 	port := unusedTCPPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)

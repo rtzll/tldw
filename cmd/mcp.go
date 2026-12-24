@@ -14,6 +14,7 @@ import (
 	"github.com/adrg/xdg"
 	"github.com/spf13/cobra"
 
+	"github.com/rtzll/tldw/internal"
 	mcpserver "github.com/rtzll/tldw/internal/mcp"
 )
 
@@ -24,12 +25,12 @@ var mcpCmd = &cobra.Command{
 	Short: "Run minimal MCP server for TL;DW",
 	Long: `Run a Model Context Protocol (MCP) server that exposes TL;DW functionality as tools.
 
-The MCP server provides three video tools:
+The MCP server provides two video tools by default:
 - get_youtube_metadata: Extract video metadata as formatted text
 - get_youtube_transcript: Fetch captions or use Hex when configured
-- transcribe_video_paid: Transcribe audio with OpenAI (paid)
 
-This allows AI assistants to use TL;DW capabilities through the MCP protocol.
+To expose transcribe_video_paid, set mcp_allow_paid_transcription = true
+in config.toml or pass --allow-paid-transcription. Requires an OpenAI API key.
 
 Transport options:
 - stdio (default): Standard MCP transport via stdin/stdout
@@ -42,9 +43,12 @@ Transport options:
 
   # Set up Claude Desktop integration
   tldw mcp setup-claude`,
-	PreRunE: func(cmd *cobra.Command, args []string) error {
-		if err := loadConfig(cmd, args); err != nil {
+	PreRunE: func(cmd *cobra.Command, _ []string) error {
+		if err := loadCommandConfig(cmd, internal.InitMCPConfig); err != nil {
 			return err
+		}
+		if cmd.Flags().Changed("allow-paid-transcription") {
+			config.MCPAllowPaidTranscription, _ = cmd.Flags().GetBool("allow-paid-transcription")
 		}
 		// MCP uses stdio protocol, so disable all UI output including spinners
 		config.Verbose = false
@@ -65,6 +69,14 @@ Transport options:
 			host = "127.0.0.1"
 		}
 
+		var options []mcpserver.Option
+		if config.MCPAllowPaidTranscription {
+			if err := internal.ValidateOpenAIAPIKey(config.OpenAIAPIKey); err != nil {
+				return fmt.Errorf("enabling paid MCP transcription: %w", err)
+			}
+			options = append(options, mcpserver.WithPaidTranscription())
+		}
+
 		path := os.Getenv("TLDW_TRACE_LOG")
 		if path == "" && config.MCPLogEnabled {
 			path = filepath.Join(config.CacheDir, "mcp.log")
@@ -75,7 +87,7 @@ Transport options:
 				return fmt.Errorf("building application: %w", err)
 			}
 			logger := slog.New(slog.NewJSONHandler(output, nil)).With("service.version", version)
-			return mcpserver.NewMCPServer(app, version, logger, tracer).Start(cmd.Context(), transport, host, port)
+			return mcpserver.NewMCPServer(app, version, logger, tracer, options...).Start(cmd.Context(), transport, host, port)
 		})
 	},
 }
@@ -190,6 +202,7 @@ func getClaudeDesktopConfigPath() (string, error) {
 
 func init() {
 	addTranscriptionBackendFlag(mcpCmd)
+	mcpCmd.Flags().Bool("allow-paid-transcription", false, "Expose the paid OpenAI transcription tool to MCP clients")
 	mcpCmd.Flags().String("transport", "stdio", "Transport protocol (stdio or http)")
 	mcpCmd.Flags().String("host", "127.0.0.1", "Host for HTTP transport (only used with --transport=http)")
 	mcpCmd.Flags().Int("port", 8765, "Port for HTTP transport (only used with --transport=http)")
