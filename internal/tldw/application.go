@@ -117,26 +117,26 @@ type VideoTranscript struct {
 // buildPlaylistTranscript creates a structured transcript from all videos
 func (app *Engine) buildPlaylistTranscript(playlistTitle string, videos []VideoTranscript) string {
 	var sb strings.Builder
-
+	// Reserve the text and room for each heading, duration and separator.
+	size := len(playlistTitle) + 12
+	for _, video := range videos {
+		size += len(video.Title) + len(video.Channel) + len(video.Description) + len(video.Transcript) + 96
+	}
+	sb.Grow(size)
 	fmt.Fprintf(&sb, "Playlist: %s\n\n", playlistTitle)
 
 	for i, video := range videos {
-		// Format duration as minutes:seconds
-		minutes := int(video.Duration / 60)
-		seconds := int(video.Duration) % 60
-		duration := fmt.Sprintf("%d:%02d", minutes, seconds)
-
-		fmt.Fprintf(&sb, "Video %d of %d: %s\n", i+1, len(videos), video.Title)
-		fmt.Fprintf(&sb, "Duration: %s | Channel: %s\n", duration, video.Channel)
-		if video.Description != "" {
-			fmt.Fprintf(&sb, "Description: %s\n", video.Description)
-		}
-		sb.WriteString(video.Transcript)
-
-		// Add separator between videos (except for the last one)
-		if i < len(videos)-1 {
+		if i > 0 {
 			sb.WriteString("\n\n---\n\n")
 		}
+		fmt.Fprintf(&sb, "Video %d of %d: %s\nDuration: %d:%02d | Channel: %s\n",
+			i+1, len(videos), video.Title, int(video.Duration/60), int(video.Duration)%60, video.Channel)
+		if video.Description != "" {
+			sb.WriteString("Description: ")
+			sb.WriteString(video.Description)
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(video.Transcript)
 	}
 
 	return sb.String()
