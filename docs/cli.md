@@ -77,6 +77,25 @@ tldw stats --period week --json
 library. Filter by `today`, `week`, `month`, or `all`. Group results by
 `day`, `week`, or `month`.
 
+## Manage disk usage
+
+```bash
+tldw cache stats
+tldw cache prune                      # Preview MP3s older than 30 days
+tldw cache prune --older-than 7d       # Preview a shorter retention period
+tldw cache prune --older-than 7d --apply
+```
+
+`cache stats` counts downloaded audio, structured transcripts, plain-text
+files and metadata, including compatibility copies. It excludes logs,
+lock files and temporary workspaces. Both commands accept `--json`.
+
+`cache prune` uses the last modification time of each downloaded MP3.
+Pass a positive duration such as `48h` or `7d` (one day is 24 hours).
+Only `--apply` deletes files. It skips busy or changed downloads and keeps
+all transcripts and metadata, including the history used by `tldw stats`.
+If you need the audio again, tldw will download it again.
+
 ## Configuration
 
 Run `tldw paths` to find the config, data, and cache directories. Edit
@@ -128,7 +147,7 @@ still allows prompts. CI and `--non-interactive` disable them.
 | `130` | Ctrl+C or declining a confirmation required to finish |
 | `128 + signal` | Termination by signal, e.g. `143` for SIGTERM on Unix |
 
-`metadata` and `stats --json` return a JSON error on stderr with `status`,
+`metadata`, `stats --json` and `cache` commands with `--json` return a JSON error on stderr with `status`,
 `reason`, and `message`. A partial `stats --json` report returns the available
 totals, `incomplete: true`, and `warnings` on stdout and exits `1`.
 

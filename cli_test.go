@@ -70,6 +70,9 @@ func TestCLIErrors(t *testing.T) {
 		reason string
 	}{
 		{[]string{"stats", "--json", "--period", "never"}, 2, "invalid_arguments"},
+		{[]string{"cache", "prune", "--apply", "--json", "--older-than", "0d"}, 2, "invalid_arguments"},
+		{[]string{"cache", "prune", "--older-than=-2h"}, 2, ""},
+		{[]string{"cache", "prune", "--older-than=999999999d"}, 2, ""},
 		{[]string{"stats", "--unknown", "--json"}, 2, "invalid_arguments"},
 		{[]string{"stats", "--json", "--config", "missing.toml"}, 1, "operation_failed"},
 		{[]string{"metadata", "nonsense"}, 2, "invalid_arguments"},
@@ -91,6 +94,50 @@ func TestCLIErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCLICacheCommands(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache", "tldw")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(cache, "dQw4w9WgXcQ.mp3")
+	if err := os.WriteFile(path, []byte("audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-31 * 24 * time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := cliCommand(t, dir, append([]string{"cache"}, args...)...)
+		cmd.Env = append(cmd.Env, "OPENAI_API_KEY=")
+		out, diag, code := runCLI(t, cmd)
+		if code != 0 || diag != "" {
+			t.Fatalf("%v: exit %d: %s", args, code, diag)
+		}
+		return out
+	}
+	if out := run("prune"); !strings.Contains(out, "Preview: 1 audio") || !strings.Contains(out, filepath.Base(path)) {
+		t.Fatalf("preview = %q", out)
+	}
+	var stats store.CacheStats
+	if err := json.Unmarshal([]byte(run("stats", "--json")), &stats); err != nil || stats.Audio.Bytes != 5 {
+		t.Fatalf("stats=%+v err=%v", stats, err)
+	}
+	var result store.PruneResult
+	if err := json.Unmarshal([]byte(run("prune", "--apply", "--older-than", "48h", "--json")), &result); err != nil || result.Preview || result.Bytes != 5 {
+		t.Fatalf("prune=%+v err=%v", result, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("expected file removal, got %v", err)
+	}
+	if out := run("stats"); !strings.Contains(out, "Total") || strings.Contains(out, "5 bytes") {
+		t.Fatalf("stats = %q", out)
 	}
 }
 

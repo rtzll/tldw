@@ -157,7 +157,10 @@ The filesystem store owns all on-disk formats:
   unique-video stats
 
 Path validation is inside the store adapter. Audio files live under the XDG
-cache directory and are managed by external adapters.
+cache directory. Paid and Hex transcription hold a shared per-video audio
+lock from download through inference. `cache prune --apply` tries an exclusive
+lock, checks that the file is still the same regular MP3, then removes it.
+Preview scans do not acquire locks or delete files. [Cache maintenance](../internal/store/cache.go)
 
 The engine checks the transcript cache after acquiring the per-video lock.
 Concurrent CLI and MCP processes can reuse the completed result. Each file is
@@ -170,7 +173,7 @@ original first-seen time across concurrent updates. [Filesystem store](../intern
 - `go test ./...` runs deterministic package and workflow tests.
 - `go test -race ./...` checks concurrent paths under the race detector.
 - `just bench` measures metadata cache hits, transcript rendering, playlist
-  formatting and SRT parsing using local fixtures. Compare `ns/op`, `B/op`
+  formatting, disk usage scans and SRT parsing using local fixtures. Compare `ns/op`, `B/op`
   and `allocs/op` on the same machine. No network calls or API key are needed.
 - `just fuzz` exercises reference and subtitle parsers with bounded fuzz runs.
 - `just lint` runs the repository lint gate.
