@@ -145,7 +145,7 @@ func TestTerminalPaidConsent(t *testing.T) {
 							t.Errorf("summary request omitted available captions: %q, %v", body, err)
 						}
 					}
-					_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"## Summary"}}]}`)
+					_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"## Summary"}}]}`)
 				default:
 					http.NotFound(w, r)
 				}

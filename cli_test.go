@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,6 +86,41 @@ func TestCLIErrors(t *testing.T) {
 				if err := json.Unmarshal([]byte(diag), &doc); err != nil || doc.Reason != tc.reason || doc.Status == "" || doc.Message == "" {
 					t.Fatalf("stderr=%q error=%v", diag, err)
 				}
+			}
+		})
+	}
+}
+
+func TestIncompleteSummaryFailsWithoutWritingPartialOutput(t *testing.T) {
+	t.Parallel()
+	const id = "dQw4w9WgXcQ"
+	for _, tc := range []struct{ reason, content, diagnostic string }{
+		{"length", "Partial text", "truncated"},
+		{"stop", " \n", "empty summary"},
+		{"content_filter", "Filtered text", "did not complete"},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			dir := t.TempDir()
+			cache := store.NewFile(filepath.Join(dir, "data", "tldw", "transcripts"))
+			transcript, err := tldw.NewCaptionTranscript(id, tldw.CaptionTrack{Language: "en", Direct: true}, "Caption", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cache.SaveTranscript(transcript); err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
+					"finish_reason": tc.reason, "message": map[string]string{"role": "assistant", "content": tc.content},
+				}}})
+			}))
+			defer server.Close()
+			c := cliCommand(t, dir, id, "--quiet")
+			c.Env = append(c.Env, "OPENAI_BASE_URL="+server.URL)
+			out, diag, code := runCLI(t, c)
+			if code != 1 || out != "" || !strings.Contains(diag, tc.diagnostic) {
+				t.Fatalf("code=%d stdout=%q stderr=%q", code, out, diag)
 			}
 		})
 	}

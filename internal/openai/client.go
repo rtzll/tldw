@@ -60,7 +60,17 @@ func (c *sdkClient) CreateChatCompletion(ctx context.Context, model, prompt stri
 	if len(resp.Choices) == 0 {
 		return "", fmt.Errorf("no response choices from OpenAI")
 	}
-	return resp.Choices[0].Message.Content, nil
+	choice := resp.Choices[0]
+	if choice.FinishReason == "length" {
+		return "", fmt.Errorf("OpenAI truncated the summary at the token limit")
+	}
+	if choice.FinishReason != "stop" || choice.Message.Refusal != "" {
+		return "", fmt.Errorf("OpenAI did not complete the summary (finish reason: %q)", choice.FinishReason)
+	}
+	if strings.TrimSpace(choice.Message.Content) == "" {
+		return "", fmt.Errorf("OpenAI returned an empty summary")
+	}
+	return choice.Message.Content, nil
 }
 
 // AI handles OpenAI API interactions for transcription and summarization
