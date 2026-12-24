@@ -167,6 +167,7 @@ original first-seen time across concurrent updates. [Filesystem store](../intern
 - `go test -race ./...` checks concurrent paths under the race detector.
 - `just fuzz` exercises reference and subtitle parsers with bounded fuzz runs.
 - `just lint` runs the repository lint gate.
+- `just vulncheck` checks the current build against the Go vulnerability database.
 - `just smoke-transcription` builds the real binary and fetches captions for
   the [example video](../README.md#try-it-in-the-terminal) independently
   through the CLI and HTTP MCP. With yt-dlp off its path, the CLI must reproduce
@@ -175,9 +176,10 @@ original first-seen time across concurrent updates. [Filesystem store](../intern
 
 The smoke suite uses isolated temporary XDG directories and free captions.
 It also checks two public X posts with a cold cache for each transport. The
-captioned post must produce matching text. The uncaptioned post must return
-paid opt-in guidance.
+captioned post must produce matching text. For the uncaptioned post, the CLI
+explains how to opt in to paid transcription and the default MCP server
+reports unavailable captions without offering the paid tool.
 
 The smoke test is opt-in because it requires `yt-dlp` and network access. Pull
-requests and pushes to `main` run module tidiness, tests, race tests, and lint
-in CI; the external smoke remains a deliberate local/release gate.
+requests, pushes to `main`, and releases run module tidiness, tests with
+the race detector, `govulncheck`, and lint in CI.

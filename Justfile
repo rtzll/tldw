@@ -36,6 +36,9 @@ smoke-transcription:
 lint:
     golangci-lint run
 
+vulncheck:
+    go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
 install-tools:
     @echo "Installing golangci-lint..."
     go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0

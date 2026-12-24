@@ -38,6 +38,9 @@ jobs:
       - name: Test with race detector
         run: just test-race
 
+      - name: Check for known Go vulnerabilities
+        run: just vulncheck
+
       - name: Lint
         uses: golangci/golangci-lint-action@v9
         with:
