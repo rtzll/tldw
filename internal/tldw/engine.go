@@ -99,9 +99,10 @@ type LogSink interface {
 	Printf(format string, args ...any)
 }
 
-type discardLogSink struct{}
+// DiscardLog silences diagnostics when no log sink is configured.
+type DiscardLog struct{}
 
-func (discardLogSink) Printf(string, ...any) {}
+func (DiscardLog) Printf(string, ...any) {}
 
 // Summary is transport-neutral output. Terminal rendering belongs to the CLI
 // adapter and structured serialization belongs to MCP.

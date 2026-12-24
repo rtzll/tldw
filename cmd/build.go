@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"log"
 
 	"github.com/rtzll/tldw/internal"
 	hexadapter "github.com/rtzll/tldw/internal/hex"
@@ -13,22 +14,7 @@ import (
 	ytdlpadapter "github.com/rtzll/tldw/internal/ytdlp"
 )
 
-type cliLogSink struct {
-	config     *internal.Config
-	diagnostic io.Writer
-}
-
-func (l cliLogSink) Printf(format string, args ...any) {
-	if l.config.Verbose && !l.config.Quiet {
-		_, _ = fmt.Fprintf(l.diagnostic, format, args...)
-	}
-}
-
 func newEngine(config *internal.Config, diagnostic io.Writer) (*tldw.Engine, error) {
-	return buildEngine(config, cliLogSink{config: config, diagnostic: diagnostic})
-}
-
-func buildEngine(config *internal.Config, log tldw.LogSink) (*tldw.Engine, error) {
 	runner := &process.CommandRunner{}
 	audio := openaiadapter.NewAudio(runner, config.TempDir)
 	video := ytdlpadapter.New(config.TranscriptsDir, config.CacheDir, config.Verbose, config.Quiet)
@@ -39,9 +25,11 @@ func buildEngine(config *internal.Config, log tldw.LogSink) (*tldw.Engine, error
 	if err != nil {
 		return nil, fmt.Errorf("configuring OpenAI adapter: %w", err)
 	}
-	if log != nil {
-		video.SetLogSink(log)
-		ai.SetLogSink(log)
+	var sink tldw.LogSink
+	if config.Verbose && !config.Quiet {
+		sink = log.New(diagnostic, "", 0)
+		video.SetLogSink(sink)
+		ai.SetLogSink(sink)
 	}
 	var hex tldw.AudioTranscriber
 	if config.TranscriptionBackend == "hex" {
@@ -58,7 +46,7 @@ func buildEngine(config *internal.Config, log tldw.LogSink) (*tldw.Engine, error
 			AI:        ai,
 			Hex:       hex,
 			Prompts:   internal.NewPromptManager(config.ConfigDir, config.Prompt),
-			Log:       log,
+			Log:       sink,
 		},
 	)
 }

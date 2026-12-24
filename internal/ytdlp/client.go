@@ -10,10 +10,6 @@ import (
 	"github.com/rtzll/tldw/internal/tldw"
 )
 
-type discardLogSink struct{}
-
-func (discardLogSink) Printf(string, ...any) {}
-
 // Client implements video access through yt-dlp.
 type Client struct {
 	transcriptsDir string
@@ -36,7 +32,7 @@ func New(transcriptsDir, cacheDir string, verbose bool, quiet bool) *Client {
 		cacheDir:       cacheDir,
 		verbose:        verbose,
 		quiet:          quiet,
-		log:            discardLogSink{},
+		log:            tldw.DiscardLog{},
 		executor:       &process.CommandRunner{},
 		youtube:        &tldw.YouTubeCooldown{},
 		prepared:       &preparedCaptions{},

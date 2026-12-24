@@ -16,10 +16,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-type discardLogSink struct{}
-
-func (discardLogSink) Printf(string, ...any) {}
-
 type client interface {
 	CreateTranscription(ctx context.Context, file *os.File) (string, error)
 	CreateChatCompletion(ctx context.Context, model, prompt string) (string, error)
@@ -119,7 +115,7 @@ func NewAIWithKey(apiKey string, audio *Audio, config Config) (*AI, error) {
 		timeout:                  config.Timeout,
 		verbose:                  config.Verbose,
 		quiet:                    config.Quiet,
-		log:                      discardLogSink{},
+		log:                      tldw.DiscardLog{},
 	}, nil
 }
 

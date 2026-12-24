@@ -82,7 +82,7 @@ Transport options:
 			path = filepath.Join(config.CacheDir, "mcp.log")
 		}
 		return withTracing(cmd.Context(), cmd.ErrOrStderr(), path, func(tracer trace.Tracer, output io.Writer) error {
-			app, err := buildEngine(config, nil)
+			app, err := newEngine(config, io.Discard)
 			if err != nil {
 				return fmt.Errorf("building application: %w", err)
 			}

@@ -64,7 +64,7 @@ func NewEngine(config Config, dependencies Dependencies) (*Engine, error) {
 	}
 	log := dependencies.Log
 	if log == nil {
-		log = discardLogSink{}
+		log = DiscardLog{}
 	}
 	app := &Engine{
 		video:         dependencies.Video,
