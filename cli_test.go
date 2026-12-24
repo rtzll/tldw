@@ -460,6 +460,31 @@ func TestTimeoutValidationForRequestedWork(t *testing.T) {
 	}
 }
 
+func TestFailedRefreshPreservesExportAndMetadata(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const id = "dQw4w9WgXcQ"
+	cache := store.NewFile(filepath.Join(dir, "data", "tldw", "transcripts"))
+	if err := cache.SaveMetadata(id, &tldw.VideoMetadata{Title: "Saved title", Channel: "Example"}); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "metadata.json")
+	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, diag, code := runCLI(t, cliCommand(t, dir, "metadata", id, "--refresh", "-o", file, "--force"))
+	if code != 1 || out != "" || !json.Valid([]byte(diag)) || !strings.Contains(diag, "yt-dlp") {
+		t.Fatalf("refresh: exit %d: %q %q", code, out, diag)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "original" {
+		t.Fatalf("overwrote export: %q, %v", data, err)
+	}
+	out, diag, code = runCLI(t, cliCommand(t, dir, "metadata", id))
+	if code != 0 || diag != "" || !strings.Contains(out, "Saved title") {
+		t.Fatalf("lost cached metadata: exit %d: %q %q", code, out, diag)
+	}
+}
+
 func TestDiscoveryWorksBeforeConfiguration(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
