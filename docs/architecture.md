@@ -192,7 +192,8 @@ original first-seen time across concurrent updates. [Filesystem store](../intern
   fixtures. Compare `ns/op`, `B/op`
   and `allocs/op` on the same machine. No network calls or API key are needed.
 - `just fuzz` exercises reference and subtitle parsers with bounded fuzz runs.
-- `just lint` runs the repository lint gate.
+- `just lint` runs the standard golangci-lint checks plus `modernize` and
+  `unconvert`, using the same configuration as CI.
 - `just vulncheck` checks the current build against the Go vulnerability database.
 - `just smoke-transcription` builds the real binary and fetches captions for
   the [example video](../README.md#try-it-in-the-terminal) independently
