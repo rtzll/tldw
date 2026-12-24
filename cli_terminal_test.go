@@ -178,6 +178,34 @@ func TestTerminalPaidConsent(t *testing.T) {
 	}
 }
 
+func TestMissingKeyBlocksPaidDownloadButAllowsCachedTranscript(t *testing.T) {
+	t.Parallel()
+	const id = "dQw4w9WgXcQ"
+	dir, downloader := t.TempDir(), fakeDownloader(t)
+	run := func() (string, string, int) {
+		c := cliCommand(t, dir, "transcribe", id, "--allow-paid-transcription", "--quiet")
+		c.Env = append(c.Env, "PATH="+downloader, "OPENAI_API_KEY=")
+		return runCLI(t, c)
+	}
+	out, diag, code := run()
+	if code != 1 || out != "" || !strings.Contains(diag, "API key is required") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, diag)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cache", "tldw", id+".mp3")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected audio download: %v", err)
+	}
+	paid, err := tldw.NewPaidTranscript(id, "cached")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.NewFile(filepath.Join(dir, "data", "tldw", "transcripts")).SaveTranscript(paid); err != nil {
+		t.Fatal(err)
+	}
+	if out, diag, code := run(); code != 0 || out != "cached\n" {
+		t.Fatalf("cached: code=%d stdout=%q stderr=%q", code, out, diag)
+	}
+}
+
 func TestPlaylistWithCorruptCacheAndMissingCaptionsReportsFailure(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

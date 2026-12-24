@@ -53,6 +53,8 @@ func (*hexTestVideo) FetchPlaylist(context.Context, tldw.ContentRef) (*tldw.Play
 
 type hexTestAI struct{}
 
+func (hexTestAI) CheckTranscription() error { return errors.New("unexpected paid transcription check") }
+
 func (hexTestAI) Transcribe(context.Context, string) (string, error) {
 	return "", errors.New("unexpected paid transcription")
 }

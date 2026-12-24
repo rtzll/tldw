@@ -93,6 +93,8 @@ type aiStub struct {
 	sawDeadline     bool
 }
 
+func (*aiStub) CheckTranscription() error { return nil }
+
 func (stub *aiStub) Transcribe(ctx context.Context, _ string) (string, error) {
 	stub.transcribeCalls++
 	_, stub.sawDeadline = ctx.Deadline()

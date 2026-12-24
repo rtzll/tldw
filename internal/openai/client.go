@@ -110,7 +110,7 @@ func NewAIWithKey(apiKey string, audio *Audio, config Config) (*AI, error) {
 	}
 	return &AI{
 		getClient: sync.OnceValues(func() (client, error) {
-			if apiKey == "" {
+			if strings.TrimSpace(apiKey) == "" {
 				return nil, fmt.Errorf("OpenAI API key is required - set it in config.toml or OPENAI_API_KEY environment variable")
 			}
 			return newSDKClient(apiKey), nil
@@ -127,6 +127,12 @@ func NewAIWithKey(apiKey string, audio *Audio, config Config) (*AI, error) {
 
 func (ai *AI) SetLogSink(log tldw.LogSink) {
 	ai.log = log
+}
+
+// CheckTranscription validates local configuration without an API request.
+func (ai *AI) CheckTranscription() error {
+	_, err := ai.getClient()
+	return err
 }
 
 // Transcribe transcribes audio using the OpenAI audio transcriptions API.

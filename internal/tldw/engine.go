@@ -81,6 +81,7 @@ type AudioTranscriber interface {
 // AIAdapter is the seam for paid transcription and summary generation.
 type AIAdapter interface {
 	AudioTranscriber
+	CheckTranscription() error
 	Summary(ctx context.Context, prompt string) (string, error)
 }
 
@@ -438,6 +439,10 @@ func (app *Engine) useOrRefreshMetadata(ctx context.Context, ref ContentRef, cac
 
 func (app *Engine) transcribeVideo(ctx context.Context, ref ContentRef) (*Transcript, error) {
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// Only a cache miss that actually requires paid work needs credentials.
+	if err := app.ai.CheckTranscription(); err != nil {
 		return nil, err
 	}
 	audioFile, err := app.video.DownloadAudio(ctx, ref)

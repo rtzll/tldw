@@ -33,7 +33,7 @@ func ValidateModel(model string) error {
 }
 
 func ValidateOpenAIAPIKey(apiKey string) error {
-	if apiKey == "" {
+	if strings.TrimSpace(apiKey) == "" {
 		return fmt.Errorf("OpenAI API key is required - set it in config.toml or OPENAI_API_KEY environment variable")
 	}
 	return nil
