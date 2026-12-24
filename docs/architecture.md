@@ -55,6 +55,12 @@ openai ─► process
 interfaces for video access, persistence, AI work, prompt construction, and
 logging. [cmd/build.go](../cmd/build.go) supplies the concrete implementations.
 
+Each CLI invocation owns its Cobra command tree and configuration. `stats`
+computes its report from `MetadataScan` directly. Metadata lookups and
+caption-only requests need just the video adapter and store. MCP constructs
+the OpenAI adapter only when paid transcription is enabled. Only summary
+commands initialize prompt templates and apply the summary timeout.
+
 ## Primary workflow
 
 1. A CLI command or MCP tool parses input into a validated `tldw.ContentRef`.

@@ -33,7 +33,7 @@ func newMetadataCommand() *cobra.Command {
 				return usageError{err}
 			}
 			return exportResult(cmd, func() ([]byte, error) {
-				app, err := newEngine(config, cmd.ErrOrStderr())
+				app, err := newVideoLibrary(config, cmd.ErrOrStderr(), mediaBackends{})
 				if err != nil {
 					return nil, fmt.Errorf("building application: %w", err)
 				}

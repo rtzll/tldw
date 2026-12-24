@@ -237,7 +237,10 @@ func TestMCPPaidTranscriptionOptIn(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := cliCommand(t, dir, append([]string{"mcp"}, tc.flags...)...)
-			cmd.Env = append(cmd.Env, "TLDW_MCP_ALLOW_PAID_TRANSCRIPTION="+tc.env)
+			cmd.Env = append(cmd.Env, "TLDW_MCP_ALLOW_PAID_TRANSCRIPTION="+tc.env, "TLDW_SUMMARY_TIMEOUT=-1s")
+			if !tc.enabled {
+				cmd.Env = append(cmd.Env, "TLDW_TRANSCRIPTION_TIMEOUT=-1s")
+			}
 			client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 			session, err := client.Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
 			if err != nil {
@@ -401,12 +404,16 @@ func TestCLIFileExports(t *testing.T) {
 	if err := cache.SaveTranscript(transcript); err != nil {
 		t.Fatal(err)
 	}
-	if out, diag, code := runCLI(t, cliCommand(t, dir, "transcribe", id, "--timestamps")); code != 0 || out != "[01:05] hello\n" {
+	timed := cliCommand(t, dir, "transcribe", id, "--timestamps", "--allow-paid-transcription", "--transcription-backend=hex")
+	timed.Env = append(timed.Env, "TLDW_TRANSCRIPTION_TIMEOUT=-1s", "TLDW_SUMMARY_TIMEOUT=-1s")
+	if out, diag, code := runCLI(t, timed); code != 0 || out != "[01:05] hello\n" {
 		t.Fatalf("timestamps: %d %q %q", code, out, diag)
 	}
 	for _, name := range []string{"metadata", "transcribe"} {
 		t.Run(name, func(t *testing.T) {
-			out, diag, code := runCLI(t, cliCommand(t, dir, name, id, "-o", "-"))
+			cmd := cliCommand(t, dir, name, id, "-o", "-")
+			cmd.Env = append(cmd.Env, "OPENAI_API_KEY=", "TLDW_SUMMARY_TIMEOUT=-1s", "TLDW_TRANSCRIPTION_TIMEOUT=-1s")
+			out, diag, code := runCLI(t, cmd)
 			if code != 0 || diag != "" || out == "" {
 				t.Fatalf("stdout: %d %q %q", code, out, diag)
 			}
@@ -429,6 +436,25 @@ func TestCLIFileExports(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "-")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unexpected file named dash: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("exports created a config directory: %v", err)
+	}
+}
+
+func TestTimeoutValidationForRequestedWork(t *testing.T) {
+	t.Parallel()
+	const id = "dQw4w9WgXcQ"
+	for _, args := range [][]string{{id}, {"transcribe", id, "--allow-paid-transcription"}, {"transcribe", id, "--transcription-backend=hex"}} {
+		cmd := cliCommand(t, t.TempDir(), args...)
+		cmd.Env = append(cmd.Env, "TLDW_SUMMARY_TIMEOUT=-1s", "TLDW_TRANSCRIPTION_TIMEOUT=-1s")
+		want := "transcription timeout must not be negative"
+		if args[0] == id {
+			want = "configuring OpenAI adapter: timeout must not be negative"
+		}
+		if out, diag, code := runCLI(t, cmd); code != 1 || out != "" || !strings.Contains(diag, want) {
+			t.Fatalf("%v: exit %d: stdout=%q stderr=%q", args, code, out, diag)
+		}
 	}
 }
 

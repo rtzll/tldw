@@ -95,7 +95,9 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 		path = filepath.Join(config.CacheDir, "mcp.log")
 	}
 	return withTracing(cmd.Context(), cmd.ErrOrStderr(), path, func(tracer trace.Tracer, output io.Writer) error {
-		app, err := newEngine(config, io.Discard)
+		app, err := newVideoLibrary(config, io.Discard, mediaBackends{
+			openAI: config.MCPAllowPaidTranscription, hex: config.TranscriptionBackend == "hex",
+		})
 		if err != nil {
 			return fmt.Errorf("building application: %w", err)
 		}
