@@ -26,8 +26,11 @@ func newMCPCommand() *cobra.Command {
 		Long: `Run a Model Context Protocol (MCP) server that exposes TL;DW functionality as tools.
 
 The MCP server provides two video tools by default:
-- get_youtube_metadata: Extract video metadata as formatted text
-- get_youtube_transcript: Fetch captions or use Hex when configured
+- get_youtube_metadata: Find video details and chapter times
+- get_youtube_transcript: Read the full transcript or a time range from timed captions
+
+For a chapter, pass its start_time and end_time in seconds to get_youtube_transcript.
+With Hex enabled, full plain-text requests can fall back to local transcription.
 
 To expose transcribe_video_paid, set mcp_allow_paid_transcription = true
 in config.toml or pass --allow-paid-transcription. Requires an OpenAI API key.

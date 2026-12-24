@@ -93,8 +93,8 @@ public X posts with one video.
 
 | Tool | When to use it |
 | --- | --- |
-| `get_youtube_transcript` | Start here for a transcript, summary, or question about a video. |
-| `get_youtube_metadata` | Check video details and caption availability. |
+| `get_youtube_transcript` | Request a full transcript for a summary, or read a known time range. |
+| `get_youtube_metadata` | Check caption availability or find a chapter about a specific topic. |
 
 Set `include_metadata=true` on `get_youtube_transcript` to get the transcript
 and available details such as title, channel, and chapters in one call.
@@ -104,6 +104,37 @@ When YouTube limits reads, the metadata and transcript tools return a tool
 error with `status: "unavailable"`, `reason: "rate_limited"`, and
 `retry_after_seconds`. Wait that long before retrying any uncached YouTube
 lookup on this server. Cached results remain available.
+
+### Read a chapter or time range
+
+For a question about one topic, call `get_youtube_metadata` with the video
+URL. If `chapters` contains a relevant entry, pass its `start_time` and
+`end_time` to `get_youtube_transcript`. Skip the metadata call if you already
+know the times. For example, these arguments select “Leveraging AI for research”
+at 02:20–03:38 in the [example video](https://youtu.be/tAP1eZYEuKA?t=140):
+
+```json
+{
+  "url": "https://youtu.be/tAP1eZYEuKA",
+  "start_time": 140,
+  "end_time": 218,
+  "include_timestamps": true
+}
+```
+
+Times are in seconds and may include fractions. Omit `start_time` to read
+from the beginning or `end_time` to read through the end. The start is
+inclusive and the end exclusive. Captions that overlap either boundary stay
+intact, so the first timestamp can precede the requested start. Omit
+`include_timestamps` for plain text. The cache keeps the full transcript.
+
+Range requests require timed captions and never trigger Hex or offer paid
+transcription. If the tool returns `status: "unavailable"`, check `reason`:
+
+- `invalid_time_range`: Use a nonnegative start and an end greater than the start.
+- `no_captions_in_range`: Check the chapter times or widen the interval.
+- `timestamps_unavailable`: Omit both bounds and `include_timestamps` to try
+  for a full plain-text transcript.
 
 ## Optional paid transcription
 
@@ -141,7 +172,8 @@ and a speech model on the machine running `tldw`. Set
 restart the server, or run `tldw mcp --transcription-backend=hex`.
 
 The server tries captions first. If it confirms they are missing and you
-omitted timestamps, Hex transcribes the audio as plain text.
+requested the full transcript without timestamps, Hex transcribes the audio
+as plain text.
 
 - For `pending`, call the same tool with the same URL after `retry_after_seconds`.
   Repeated calls share the job or read the cached transcript.

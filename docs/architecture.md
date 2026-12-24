@@ -79,6 +79,11 @@ The caller chooses one acquisition intent. Both timestamped intents can only
 fetch captions. A playlist that prompts for paid transcription starts each
 item with free captions and applies approval to that item alone.
 
+MCP validates [time ranges](mcp.md#read-a-chapter-or-time-range) before
+acquisition. Either bound selects `TimestampedCaptions`, even for plain-text
+output. `Transcript.RenderRange` filters the full transcript after acquisition
+so every chapter shares the same cache entry and per-video lock.
+
 The [playlist planner](../internal/tldw/playlist_summary.go) checks the
 rendered prompt against an offline `o200k_base` token estimate. It prefers
 video boundaries and can split a long video at line, word or UTF-8 boundaries.

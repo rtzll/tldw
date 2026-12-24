@@ -35,7 +35,8 @@ locally with Hex or opt in to paid OpenAI transcription.
 
 ## Ask Claude or ChatGPT
 
-`tldw` gives your assistant access to the transcript through MCP.
+Through MCP, your assistant can read the full transcript or request
+[a chapter or time range](docs/mcp.md#read-a-chapter-or-time-range) from timed captions.
 
 - **Claude Desktop:** Run `tldw mcp setup-claude`, then restart Claude Desktop.
 - **ChatGPT:** [Connect your local server with OpenAI Secure MCP Tunnel](docs/mcp.md#chatgpt).
