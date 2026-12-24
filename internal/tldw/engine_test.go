@@ -398,6 +398,25 @@ func TestEngineSummarizePlaylistReturnsTransportNeutralResult(t *testing.T) {
 	}
 }
 
+func TestPlaylistDoesNotRepeatFailedMetadataLookup(t *testing.T) {
+	ref, _ := tldw.ParseVideoRef(testVideoID)
+	playlist, _ := tldw.ParseReference("PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq")
+	video := &videoStub{
+		metadataErr: errors.New("video unavailable"),
+		playlist:    &tldw.PlaylistInfo{Videos: []tldw.ContentRef{ref}},
+	}
+	engine, err := tldw.NewEngine(tldw.Config{}, tldw.Dependencies{
+		Video: video, Store: &memoryStore{}, AI: &aiStub{}, Prompts: &promptStub{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := engine.CreatePlaylistSummary(t.Context(), playlist, tldw.PlaylistTranscripts(tldw.CaptionsOnly))
+	if err == nil || len(result.Skipped) != 1 || video.metadataCalls != 1 {
+		t.Fatalf("result=%+v err=%v metadata calls=%d", result, err, video.metadataCalls)
+	}
+}
+
 func TestEngineSummarizePlaylistUsesPaidTranscriptionAfterConsent(t *testing.T) {
 	videoRef, err := tldw.ParseVideoRef(testVideoID)
 	if err != nil {

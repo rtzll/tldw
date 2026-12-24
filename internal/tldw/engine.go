@@ -295,8 +295,15 @@ func (app *Engine) CreatePlaylistSummary(ctx context.Context, ref ContentRef, re
 	missingCaptions := 0
 	for i, videoRef := range playlist.Videos {
 		transcript, transcriptErr := app.Transcript(ctx, videoRef, request.transcript)
-		metadata, metadataErr := app.resolveMetadata(ctx, videoRef)
-		if metadataErr != nil {
+		var metadata *VideoMetadata
+		if transcriptErr == nil {
+			metadata, _ = app.resolveMetadata(ctx, videoRef)
+		} else {
+			// A failed lookup must not trigger another network read just for a
+			// title. A completed caption check already populated this cache.
+			metadata, _ = app.getCachedMetadata(videoRef.CacheKey())
+		}
+		if metadata == nil {
 			metadata = &VideoMetadata{Title: fmt.Sprintf("Video %d", i+1), Channel: "Unknown", Description: "Metadata fetch failed"}
 		}
 		if err := ctx.Err(); err != nil {
