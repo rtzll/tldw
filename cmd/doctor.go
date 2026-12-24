@@ -40,7 +40,7 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	checks := []doctorCheck{{"tldw", "ok", cmd.Root().Version}, checkProgram("yt-dlp", true)}
 	if err != nil {
 		// Parser errors can contain fragments of the user's config, including secrets.
-		checks = append(checks, doctorCheck{"config", "fail", "Check the config file path, permissions and syntax (see tldw paths or --config)."})
+		checks = append(checks, doctorCheck{"config", "fail", "Check the path, permissions and syntax of config.toml or the file selected with --config."})
 	} else {
 		checks = append(checks, checkSettings(cfg, mcp)...)
 	}
@@ -122,7 +122,10 @@ func checkProgram(name string, required bool) doctorCheck {
 	if required {
 		return doctorCheck{name, "fail", "Install " + name + " and make sure it is on PATH."}
 	}
-	return doctorCheck{name, "info", "Missing from PATH. Only needed for audio transcription."}
+	if name == "ffmpeg" {
+		return doctorCheck{name, "warn", "Missing from PATH. Install for audio transcription and subtitle conversions that require FFmpeg."}
+	}
+	return doctorCheck{name, "info", "Missing from PATH. Install for audio transcription."}
 }
 
 // Missing directories are normal before the first download. Check the nearest

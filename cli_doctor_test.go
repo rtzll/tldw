@@ -51,7 +51,7 @@ func TestDoctor(t *testing.T) {
 		t.Fatal(got)
 	}
 	install("yt-dlp")
-	if got := run(0, ""); got["yt-dlp"] != "ok" || got["ffmpeg"] != "info" || got["transcripts"] != "info" {
+	if got := run(0, ""); got["yt-dlp"] != "ok" || got["ffmpeg"] != "warn" || got["transcripts"] != "info" {
 		t.Fatal(got)
 	}
 	config := filepath.Join(dir, "config.toml")
