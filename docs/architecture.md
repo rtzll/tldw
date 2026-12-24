@@ -165,6 +165,9 @@ original first-seen time across concurrent updates. [Filesystem store](../intern
 
 - `go test ./...` runs deterministic package and workflow tests.
 - `go test -race ./...` checks concurrent paths under the race detector.
+- `just bench` measures metadata cache hits, transcript rendering, playlist
+  formatting and SRT parsing using local fixtures. Compare `ns/op`, `B/op`
+  and `allocs/op` on the same machine. No network calls or API key are needed.
 - `just fuzz` exercises reference and subtitle parsers with bounded fuzz runs.
 - `just lint` runs the repository lint gate.
 - `just vulncheck` checks the current build against the Go vulnerability database.

@@ -25,6 +25,9 @@ test:
 test-race:
     go test -race ./...
 
+bench:
+    go test -run '^$' -bench . -benchmem ./internal/tldw ./internal/ytdlp ./internal/store
+
 fuzz:
     go test ./internal/tldw -run '^$' -fuzz '^FuzzParseReference$' -fuzztime=5s
     go test ./internal/ytdlp -run '^$' -fuzz '^FuzzParseSRT$' -fuzztime=5s
