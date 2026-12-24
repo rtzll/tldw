@@ -191,7 +191,8 @@ original first-seen time across concurrent updates. [Filesystem store](../intern
   formatting and token budgeting, disk usage scans and SRT parsing using local
   fixtures. Compare `ns/op`, `B/op`
   and `allocs/op` on the same machine. No network calls or API key are needed.
-- `just fuzz` exercises reference and subtitle parsers with bounded fuzz runs.
+- `just fuzz` exercises cache ages, Hex responses, video references, caption
+  selection and SRT parsing for five seconds each.
 - `just lint` runs the standard golangci-lint checks plus `modernize` and
   `unconvert`, using the same configuration as CI.
 - `just vulncheck` checks the current build against the Go vulnerability database.

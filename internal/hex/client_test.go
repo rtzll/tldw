@@ -44,6 +44,29 @@ func TestTranscribeReturnsTranscriptAndPassesExactArguments(t *testing.T) {
 	}
 }
 
+func FuzzHexResponse(f *testing.F) {
+	f.Add(`{"status":"transcript","text":"Hello"}`, false)
+	f.Add(`{"status":"transcript","text":"partial"}`, true)
+	f.Add(`{"status":"error","code":"model_missing"}`, true)
+	f.Add(`{"text":"incomplete"`, false)
+	f.Fuzz(func(t *testing.T, output string, failed bool) {
+		runner := &runnerStub{output: []byte(output)}
+		if failed {
+			runner.err = errors.New("command failed")
+		}
+		text, err := hex.New(runner).Transcribe(t.Context(), "audio.mp3")
+		if err != nil {
+			if text != "" {
+				t.Fatal("returned partial text on failure")
+			}
+			return
+		}
+		if failed || strings.TrimSpace(text) == "" || strings.TrimSpace(text) != text {
+			t.Fatalf("accepted invalid transcript: %q", text)
+		}
+	})
+}
+
 func TestTranscribeErrors(t *testing.T) {
 	runErr := errors.New("exit status 1")
 	for _, tc := range []struct {

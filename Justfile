@@ -29,7 +29,10 @@ bench:
     go test -run '^$' -bench . -benchmem ./internal/tldw ./internal/ytdlp ./internal/store
 
 fuzz:
+    go test ./cmd -run '^$' -fuzz '^FuzzCacheAge$' -fuzztime=5s
+    go test ./internal/hex -run '^$' -fuzz '^FuzzHexResponse$' -fuzztime=5s
     go test ./internal/tldw -run '^$' -fuzz '^FuzzParseReference$' -fuzztime=5s
+    go test ./internal/ytdlp -run '^$' -fuzz '^FuzzCaptionSelection$' -fuzztime=5s
     go test ./internal/ytdlp -run '^$' -fuzz '^FuzzParseSRT$' -fuzztime=5s
 
 # Run the opt-in end-to-end transcription check (requires network access and yt-dlp).
