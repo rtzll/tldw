@@ -27,11 +27,15 @@ func applyTranscriptionBackendFlag(cmd *cobra.Command, config *internal.Config) 
 	if cmd.Flags().Changed("transcription-backend") {
 		config.TranscriptionBackend, _ = cmd.Flags().GetString("transcription-backend")
 	}
-	switch config.TranscriptionBackend {
+	return validateTranscriptionBackend(config.TranscriptionBackend)
+}
+
+func validateTranscriptionBackend(backend string) error {
+	switch backend {
 	case "", "hex", "off":
 		return nil
 	default:
-		return usageError{fmt.Errorf("unknown transcription backend %q (choose hex or off)", config.TranscriptionBackend)}
+		return usageError{fmt.Errorf("unknown transcription backend %q (choose hex or off)", backend)}
 	}
 }
 

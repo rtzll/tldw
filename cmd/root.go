@@ -75,7 +75,7 @@ or by editing the config file at $XDG_CONFIG_HOME/tldw/config.toml.`,
 	rootCmd.PersistentFlags().BoolP("quiet", "q", false, "Suppress progress bars and non-essential output")
 	rootCmd.PersistentFlags().StringP("config", "c", "", "Config file (default is $XDG_CONFIG_HOME/tldw/config.toml)")
 	rootCmd.AddCommand(
-		newCacheCommand(), newCopyCommand(), newMCPCommand(), newMetadataCommand(),
+		newCacheCommand(), newCopyCommand(), newDoctorCommand(), newMCPCommand(), newMetadataCommand(),
 		newPathsCommand(), newStatsCommand(cachedStats, time.Now), newTranscribeCommand(), newVersionCommand(),
 	)
 	return rootCmd

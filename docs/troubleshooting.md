@@ -1,5 +1,22 @@
 # Troubleshooting
 
+## Check the installation
+
+Run `tldw doctor` in the same environment as the CLI, or `tldw doctor --mcp`
+in the environment used to launch the server. Pass the same `--config` if you
+use one. MCP ignores implicit working-directory settings. The command checks
+the configuration for a new process; it doesn't query a running server.
+
+The report shows which executables are on `PATH`, checks storage paths and
+flags invalid settings. It doesn't run external programs, test writes, verify
+credentials or download a video. A missing OpenAI key is normal for captions.
+Enabling Hex or paid MCP transcription makes the corresponding audio tools
+required. Configure a speech model separately for Hex.
+
+Use `--json` for an array of `name`, `status` and `message` checks on stdout.
+Any `fail` makes the command exit `1` after printing the report. `warn` and
+`info` describe optional features and don't change the exit code.
+
 ## Missing captions or timestamps
 
 Run `tldw metadata <video-id> --refresh --pretty` to check which captions

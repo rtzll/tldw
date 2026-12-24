@@ -73,6 +73,8 @@ func TestCLIErrors(t *testing.T) {
 		{[]string{"cache", "prune", "--older-than=-2h"}, 2, ""},
 		{[]string{"cache", "prune", "--older-than=999999999d"}, 2, ""},
 		{[]string{"stats", "--unknown", "--json"}, 2, "invalid_arguments"},
+		{[]string{"doctor", "--unknown", "--json"}, 2, "invalid_arguments"},
+		{[]string{"doctor", "extra"}, 2, ""},
 		{[]string{"stats", "--json", "--config", "missing.toml"}, 1, "operation_failed"},
 		{[]string{"metadata", "nonsense"}, 2, "invalid_arguments"},
 		{[]string{"transcribe"}, 2, ""},
@@ -469,6 +471,7 @@ func TestDiscoveryWorksBeforeConfiguration(t *testing.T) {
 		{[]string{"--version"}, "tldw "}, {[]string{"version"}, "tldw "},
 		{[]string{"--help"}, "<video-or-playlist-id-or-url>"}, {[]string{"help", "transcribe"}, "<video-id-or-url>"},
 		{[]string{"metadata", "--help"}, "--force"},
+		{[]string{"doctor", "--help"}, "--mcp"},
 	} {
 		args := append([]string{"--config", "unreadable.toml"}, tc.args...)
 		out, diag, code := runCLI(t, cliCommand(t, dir, args...))
