@@ -181,10 +181,7 @@ func writeStatsText(writer io.Writer, period statsPeriod, group tldw.StatsGroup,
 }
 
 func formatStatsDuration(seconds float64) string {
-	total := int(math.Round(seconds))
-	if total < 0 {
-		total = 0
-	}
+	total := max(0, int(math.Round(seconds)))
 	weeks := total / (7 * 24 * 3600)
 	days := (total % (7 * 24 * 3600)) / (24 * 3600)
 	hours := (total % (24 * 3600)) / 3600

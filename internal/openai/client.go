@@ -46,10 +46,8 @@ func (c *sdkClient) CreateTranscription(ctx context.Context, file *os.File) (str
 }
 
 func (c *sdkClient) CreateChatCompletion(ctx context.Context, model, prompt string) (string, error) {
-	oaiModel := openaisdk.ChatModel(model)
-
 	resp, err := c.client.Chat.Completions.New(ctx, openaisdk.ChatCompletionNewParams{
-		Model: oaiModel,
+		Model: model,
 		Messages: []openaisdk.ChatCompletionMessageParamUnion{
 			openaisdk.UserMessage(prompt),
 		},

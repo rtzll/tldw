@@ -427,8 +427,8 @@ type cachedMetadata struct {
 	HasCaptions      bool                `json:"has_captions"`
 	CaptionLanguages []string            `json:"caption_languages"`
 	CaptionTracks    []tldw.CaptionTrack `json:"caption_tracks,omitempty"`
-	FirstSeenAt      time.Time           `json:"first_seen_at,omitempty"`
-	UpdatedAt        time.Time           `json:"updated_at,omitempty"`
+	FirstSeenAt      time.Time           `json:"first_seen_at,omitzero"`
+	UpdatedAt        time.Time           `json:"updated_at,omitzero"`
 	CachedAt         time.Time           `json:"cached_at"`
 }
 

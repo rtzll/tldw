@@ -18,18 +18,11 @@ func ValidateModel(model string) error {
 	if !modelNamePattern.MatchString(model) {
 		return fmt.Errorf("invalid model format: %s (allowed: lowercase letters, digits, dot, underscore, hyphen)", model)
 	}
-	supported := []openai.ChatModel{
-		openai.ChatModel(DefaultTLDRModel),
-		openai.ChatModelGPT5_4Mini,
-	}
-	if slices.Contains(supported, openai.ChatModel(model)) {
+	supported := []string{DefaultTLDRModel, openai.ChatModelGPT5_4Mini}
+	if slices.Contains(supported, model) {
 		return nil
 	}
-	names := make([]string, 0, len(supported))
-	for _, supportedModel := range supported {
-		names = append(names, string(supportedModel))
-	}
-	return fmt.Errorf("unsupported model: %s (supported: %s)", model, strings.Join(names, ", "))
+	return fmt.Errorf("unsupported model: %s (supported: %s)", model, strings.Join(supported, ", "))
 }
 
 func ValidateOpenAIAPIKey(apiKey string) error {

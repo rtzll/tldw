@@ -5,9 +5,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -167,14 +168,5 @@ func extractCaptionLanguages(subtitles, autoCaptions map[string]any) []string {
 		langs[lang] = struct{}{}
 	}
 
-	if len(langs) == 0 {
-		return nil
-	}
-
-	result := make([]string, 0, len(langs))
-	for lang := range langs {
-		result = append(result, lang)
-	}
-	sort.Strings(result)
-	return result
+	return slices.Sorted(maps.Keys(langs))
 }

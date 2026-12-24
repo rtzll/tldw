@@ -78,6 +78,7 @@ func TestFormatStatsDurationUsesWeeksAndDaysForLargeTotals(t *testing.T) {
 		seconds float64
 		want    string
 	}{
+		{seconds: -42, want: "0s"},
 		{seconds: 90, want: "1m 30s"},
 		{seconds: 90000, want: "1d 1h"},
 		{seconds: 691200, want: "1w 1d"},

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,20 @@ import (
 	"testing"
 	"time"
 )
+
+func TestCachedMetadataOmitsUnknownTimes(t *testing.T) {
+	data, err := json.Marshal(cachedMetadata{CachedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["first_seen_at"] != nil || fields["updated_at"] != nil || fields["cached_at"] == nil {
+		t.Fatalf("unexpected cached timestamps: %s", data)
+	}
+}
 
 func TestCacheUsageAndPrune(t *testing.T) {
 	dir := t.TempDir()
