@@ -264,6 +264,26 @@ func TestIncompleteSummaryFailsWithoutWritingPartialOutput(t *testing.T) {
 	}
 }
 
+func TestStatsOnlyNeedsTheConfiguredMetadataDirectory(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	config := []byte("transcripts_dir = 'library'\nsummary_timeout = '-1s'\ntranscription_timeout = '-1s'\n")
+	if err := os.WriteFile(filepath.Join(dir, "custom.toml"), config, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cache := store.NewFile(filepath.Join(dir, "library"))
+	if err := cache.SaveMetadata("dQw4w9WgXcQ", &tldw.VideoMetadata{Duration: 42}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := cliCommand(t, dir, "stats", "--json", "--config", "custom.toml")
+	cmd.Env = append(cmd.Env, "OPENAI_API_KEY=")
+	out, diag, code := runCLI(t, cmd)
+	var report tldw.StatsReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil || code != 0 || diag != "" || report.VideoCount != 1 || report.DurationSeconds != 42 {
+		t.Fatalf("stats: %d %q %q", code, out, diag)
+	}
+}
+
 func TestStatsDistinguishesEmptyFromPartial(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

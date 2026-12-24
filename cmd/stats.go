@@ -10,14 +10,22 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/rtzll/tldw/internal"
+	"github.com/rtzll/tldw/internal/store"
 	"github.com/rtzll/tldw/internal/tldw"
 )
 
-type statsApplication interface {
-	Stats(tldw.StatsQuery) (tldw.StatsReport, error)
+func cachedStats(cmd *cobra.Command, query tldw.StatsQuery) (tldw.StatsReport, error) {
+	cfg, err := readConfig(cmd, internal.InitConfig)
+	if err != nil {
+		return tldw.StatsReport{}, err
+	}
+	scan, err := store.NewFile(cfg.TranscriptsDir).ListMetadata()
+	if err != nil {
+		return tldw.StatsReport{}, fmt.Errorf("listing cached metadata: %w", err)
+	}
+	return scan.Stats(query)
 }
-
-type statsApplicationFactory func() (statsApplication, error)
 
 type statsPeriod struct {
 	name  string
@@ -37,7 +45,7 @@ type statsJSONOutput struct {
 	Groups          []tldw.StatsBucket `json:"groups,omitempty"`
 }
 
-func newStatsCommand(build statsApplicationFactory, now func() time.Time) *cobra.Command {
+func newStatsCommand(stats func(*cobra.Command, tldw.StatsQuery) (tldw.StatsReport, error), now func() time.Time) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "stats",
 		Short: "Show video runtime across cached videos",
@@ -68,11 +76,7 @@ func newStatsCommand(build statsApplicationFactory, now func() time.Time) *cobra
 			if err != nil {
 				return usageError{err}
 			}
-			app, err := build()
-			if err != nil {
-				return fmt.Errorf("building application: %w", err)
-			}
-			report, err := app.Stats(tldw.StatsQuery{
+			report, err := stats(cmd, tldw.StatsQuery{
 				From: period.from, To: period.to, GroupBy: group, Location: currentTime.Location(),
 			})
 			if err != nil {
@@ -213,11 +217,6 @@ func plural(count int, singular, plural string) string {
 	return plural
 }
 
-var statsCmd = newStatsCommand(func() (statsApplication, error) {
-	return newEngine(config, io.Discard)
-}, time.Now)
-
 func init() {
-	statsCmd.PreRunE = loadConfig
-	rootCmd.AddCommand(statsCmd)
+	rootCmd.AddCommand(newStatsCommand(cachedStats, time.Now))
 }

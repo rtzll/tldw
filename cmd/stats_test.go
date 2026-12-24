@@ -7,31 +7,23 @@ import (
 	"time"
 
 	"github.com/rtzll/tldw/internal/tldw"
+	"github.com/spf13/cobra"
 )
-
-type statsApplicationStub struct {
-	report tldw.StatsReport
-	query  tldw.StatsQuery
-}
-
-func (stub *statsApplicationStub) Stats(query tldw.StatsQuery) (tldw.StatsReport, error) {
-	stub.query = query
-	return stub.report, nil
-}
 
 func TestStatsCommandReportsThisMonthAndGroupsByDay(t *testing.T) {
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatalf("LoadLocation() error = %v", err)
 	}
-	stub := &statsApplicationStub{report: tldw.StatsReport{
-		VideoCount: 2, DurationSeconds: 5400,
-		Groups: []tldw.StatsBucket{{Label: "2026-07-02", VideoCount: 2, DurationSeconds: 5400}},
-	}}
-	command := newStatsCommand(
-		func() (statsApplication, error) { return stub, nil },
-		func() time.Time { return time.Date(2026, time.July, 19, 11, 0, 0, 0, berlin) },
-	)
+	var query tldw.StatsQuery
+	stats := func(_ *cobra.Command, q tldw.StatsQuery) (tldw.StatsReport, error) {
+		query = q
+		return tldw.StatsReport{
+			VideoCount: 2, DurationSeconds: 5400,
+			Groups: []tldw.StatsBucket{{Label: "2026-07-02", VideoCount: 2, DurationSeconds: 5400}},
+		}, nil
+	}
+	command := newStatsCommand(stats, func() time.Time { return time.Date(2026, time.July, 19, 11, 0, 0, 0, berlin) })
 	var output bytes.Buffer
 	command.SetOut(&output)
 	command.SetArgs([]string{"--period", "month", "--group-by", "day"})
@@ -45,17 +37,15 @@ func TestStatsCommandReportsThisMonthAndGroupsByDay(t *testing.T) {
 	}
 	wantFrom := time.Date(2026, time.July, 1, 0, 0, 0, 0, berlin)
 	wantTo := time.Date(2026, time.August, 1, 0, 0, 0, 0, berlin)
-	if !stub.query.From.Equal(wantFrom) || !stub.query.To.Equal(wantTo) || stub.query.GroupBy != tldw.StatsGroupDay || stub.query.Location != berlin {
-		t.Fatalf("Stats() query = %+v", stub.query)
+	if !query.From.Equal(wantFrom) || !query.To.Equal(wantTo) || query.GroupBy != tldw.StatsGroupDay || query.Location != berlin {
+		t.Fatalf("Stats() query = %+v", query)
 	}
 }
 
 func TestStatsCommandReturnsStructuredJSON(t *testing.T) {
-	stub := &statsApplicationStub{report: tldw.StatsReport{VideoCount: 1, DurationSeconds: 90}}
-	command := newStatsCommand(
-		func() (statsApplication, error) { return stub, nil },
-		func() time.Time { return time.Date(2026, time.July, 19, 11, 0, 0, 0, time.UTC) },
-	)
+	command := newStatsCommand(func(*cobra.Command, tldw.StatsQuery) (tldw.StatsReport, error) {
+		return tldw.StatsReport{VideoCount: 1, DurationSeconds: 90}, nil
+	}, time.Now)
 	var output bytes.Buffer
 	command.SetOut(&output)
 	command.SetArgs([]string{"--period", "all", "--json"})
@@ -132,10 +122,11 @@ func TestResolveStatsPeriodUsesLocalCalendarBoundaries(t *testing.T) {
 }
 
 func TestStatsCommandRejectsUnknownPeriodAndGrouping(t *testing.T) {
-	build := func() (statsApplication, error) { return &statsApplicationStub{}, nil }
-	now := func() time.Time { return time.Now() }
 	for _, args := range [][]string{{"--period", "year"}, {"--group-by", "channel"}} {
-		command := newStatsCommand(build, now)
+		command := newStatsCommand(func(*cobra.Command, tldw.StatsQuery) (tldw.StatsReport, error) {
+			t.Fatal("invalid arguments should fail before reading metadata")
+			return tldw.StatsReport{}, nil
+		}, time.Now)
 		command.SetArgs(args)
 		if err := command.Execute(); err == nil {
 			t.Fatalf("stats command accepted arguments %v", args)

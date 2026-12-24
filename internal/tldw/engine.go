@@ -91,7 +91,6 @@ type VideoStore interface {
 	SaveTranscript(transcript *Transcript) error
 	LoadMetadata(videoID string) (*VideoMetadata, error)
 	SaveMetadata(videoID string, metadata *VideoMetadata) error
-	ListMetadata() (MetadataScan, error)
 }
 
 // LogSink receives diagnostic events without coupling workflows to a terminal.

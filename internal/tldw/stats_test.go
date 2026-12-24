@@ -7,24 +7,17 @@ import (
 	"github.com/rtzll/tldw/internal/tldw"
 )
 
-func TestEngineStatsFiltersAndGroupsUniqueCachedVideos(t *testing.T) {
+func TestStatsFiltersAndGroupsUniqueCachedVideos(t *testing.T) {
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatalf("LoadLocation() error = %v", err)
 	}
-	store := &memoryStore{metadataEntries: []tldw.StoredVideoMetadata{
+	scan := tldw.MetadataScan{Entries: []tldw.StoredVideoMetadata{
 		{VideoID: "aaaaaaaaaaa", Metadata: tldw.VideoMetadata{Duration: 3600}, FirstSeenAt: time.Date(2026, time.July, 1, 22, 30, 0, 0, time.UTC)},
 		{VideoID: "bbbbbbbbbbb", Metadata: tldw.VideoMetadata{Duration: 1800}, FirstSeenAt: time.Date(2026, time.July, 2, 9, 0, 0, 0, time.UTC)},
 		{VideoID: "ccccccccccc", Metadata: tldw.VideoMetadata{Duration: 7200}, FirstSeenAt: time.Date(2026, time.June, 30, 8, 0, 0, 0, time.UTC)},
 	}}
-	engine, err := tldw.NewEngine(tldw.Config{}, tldw.Dependencies{
-		Video: &videoStub{}, Store: store, AI: &aiStub{}, Prompts: &promptStub{},
-	})
-	if err != nil {
-		t.Fatalf("NewEngine() error = %v", err)
-	}
-
-	report, err := engine.Stats(tldw.StatsQuery{
+	report, err := scan.Stats(tldw.StatsQuery{
 		From:     time.Date(2026, time.July, 1, 0, 0, 0, 0, berlin),
 		To:       time.Date(2026, time.August, 1, 0, 0, 0, 0, berlin),
 		GroupBy:  tldw.StatsGroupDay,
@@ -41,18 +34,12 @@ func TestEngineStatsFiltersAndGroupsUniqueCachedVideos(t *testing.T) {
 	}
 }
 
-func TestEngineStatsSupportsWeekAndMonthGrouping(t *testing.T) {
-	store := &memoryStore{metadataEntries: []tldw.StoredVideoMetadata{
+func TestStatsSupportsWeekAndMonthGrouping(t *testing.T) {
+	scan := tldw.MetadataScan{Entries: []tldw.StoredVideoMetadata{
 		{VideoID: "aaaaaaaaaaa", Metadata: tldw.VideoMetadata{Duration: 60}, FirstSeenAt: time.Date(2026, time.July, 5, 12, 0, 0, 0, time.UTC)},
 		{VideoID: "bbbbbbbbbbb", Metadata: tldw.VideoMetadata{Duration: 120}, FirstSeenAt: time.Date(2026, time.July, 6, 12, 0, 0, 0, time.UTC)},
 		{VideoID: "ccccccccccc", Metadata: tldw.VideoMetadata{Duration: 180}, FirstSeenAt: time.Date(2026, time.August, 1, 12, 0, 0, 0, time.UTC)},
 	}}
-	engine, err := tldw.NewEngine(tldw.Config{}, tldw.Dependencies{
-		Video: &videoStub{}, Store: store, AI: &aiStub{}, Prompts: &promptStub{},
-	})
-	if err != nil {
-		t.Fatalf("NewEngine() error = %v", err)
-	}
 
 	tests := []struct {
 		name   string
@@ -64,7 +51,7 @@ func TestEngineStatsSupportsWeekAndMonthGrouping(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			report, err := engine.Stats(tldw.StatsQuery{GroupBy: tt.group, Location: time.UTC})
+			report, err := scan.Stats(tldw.StatsQuery{GroupBy: tt.group, Location: time.UTC})
 			if err != nil {
 				t.Fatalf("Stats() error = %v", err)
 			}

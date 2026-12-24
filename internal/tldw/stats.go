@@ -2,7 +2,9 @@ package tldw
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -47,13 +49,9 @@ type StatsReport struct {
 }
 
 // Stats calculates unique-video statistics from locally cached metadata.
-func (app *Engine) Stats(query StatsQuery) (StatsReport, error) {
+func (scan MetadataScan) Stats(query StatsQuery) (StatsReport, error) {
 	if err := validateStatsQuery(query); err != nil {
 		return StatsReport{}, err
-	}
-	scan, err := app.store.ListMetadata()
-	if err != nil {
-		return StatsReport{}, fmt.Errorf("listing cached metadata: %w", err)
 	}
 	report := StatsReport{Warnings: scan.Warnings}
 	grouped := make(map[string]StatsBucket)
@@ -76,12 +74,8 @@ func (app *Engine) Stats(query StatsQuery) (StatsReport, error) {
 	}
 
 	if query.GroupBy != StatsGroupNone {
-		report.Groups = make([]StatsBucket, 0, len(grouped))
-		for _, bucket := range grouped {
-			report.Groups = append(report.Groups, bucket)
-		}
-		sort.Slice(report.Groups, func(i, j int) bool {
-			return report.Groups[i].Label < report.Groups[j].Label
+		report.Groups = slices.SortedFunc(maps.Values(grouped), func(a, b StatsBucket) int {
+			return strings.Compare(a.Label, b.Label)
 		})
 	}
 	return report, nil

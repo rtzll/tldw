@@ -44,13 +44,8 @@ type memoryStore struct {
 	transcripts     map[tldw.TranscriptSource]*tldw.Transcript
 	transcriptErr   error
 	metadata        *tldw.VideoMetadata
-	metadataEntries []tldw.StoredVideoMetadata
 	transcriptSaves int
 	metadataSaves   int
-}
-
-func (store *memoryStore) ListMetadata() (tldw.MetadataScan, error) {
-	return tldw.MetadataScan{Entries: store.metadataEntries}, nil
 }
 
 func (store *memoryStore) LoadTranscript(_ string, source tldw.TranscriptSource) (*tldw.Transcript, error) {
