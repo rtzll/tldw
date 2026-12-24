@@ -15,6 +15,10 @@ func (app *Engine) CreatePlaylistSummary(ctx context.Context, ref ContentRef, re
 	if !ref.IsPlaylist() {
 		return result, fmt.Errorf("playlist summary requires a playlist reference")
 	}
+	if request.tokenBudget == 0 {
+		request.tokenBudget = DefaultPlaylistTokenBudget
+		request.maxRequests = DefaultPlaylistMaxRequests
+	}
 	playlist, err := app.video.FetchPlaylist(ctx, ref)
 	if err != nil {
 		return result, fmt.Errorf("extracting playlist videos: %w", err)
@@ -34,7 +38,8 @@ func (app *Engine) CreatePlaylistSummary(ctx context.Context, ref ContentRef, re
 	if len(videos) == 0 {
 		return result, fmt.Errorf("no video transcripts could be obtained")
 	}
-	result.Markdown, err = app.summarizePlaylist(ctx, playlist.Title, videos)
+	source := app.buildPlaylistTranscript(playlist.Title, videos)
+	result.Markdown, err = app.summarizePlaylist(ctx, playlist.Title, source, request)
 	return result, err
 }
 
@@ -127,16 +132,4 @@ func playlistDescription(description string) string {
 		end--
 	}
 	return description[:end] + "..."
-}
-
-func (app *Engine) summarizePlaylist(ctx context.Context, title string, videos []VideoTranscript) (string, error) {
-	prompt, err := app.promptManager.CreatePrompt(app.buildPlaylistTranscript(title, videos), nil)
-	if err != nil {
-		return "", fmt.Errorf("creating prompt: %w", err)
-	}
-	markdown, err := app.ai.Summary(ctx, prompt)
-	if err != nil {
-		return "", fmt.Errorf("generating playlist summary: %w", err)
-	}
-	return markdown, nil
 }

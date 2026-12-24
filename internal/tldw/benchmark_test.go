@@ -53,3 +53,16 @@ func BenchmarkPlaylistTranscript(b *testing.B) {
 		app.buildPlaylistTranscript("Examples", videos)
 	}
 }
+
+func BenchmarkPlaylistPlan(b *testing.B) {
+	app := &Engine{promptManager: playlistTemplate(func(s string) string { return "Summarize: " + s })}
+	text := strings.Repeat("This is a three second caption.\n", 1200*25)
+	b.SetBytes(int64(len(text)))
+	b.ReportAllocs()
+	for b.Loop() {
+		parts, err := app.planPlaylist(b.Context(), "Examples", text, DefaultPlaylistTokenBudget, DefaultPlaylistMaxRequests)
+		if err != nil || len(parts) < 2 {
+			b.Fatalf("parts=%d err=%v", len(parts), err)
+		}
+	}
+}

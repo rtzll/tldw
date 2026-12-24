@@ -112,6 +112,9 @@ type Summary struct {
 type PlaylistSummaryRequest struct {
 	transcript  TranscriptRequest
 	confirmPaid func(ContentRef, *VideoMetadata) (bool, error)
+	tokenBudget int
+	maxRequests int
+	OnSplit     func(parts int)
 }
 
 // PlaylistTranscripts applies one acquisition intent to every item.
