@@ -178,25 +178,14 @@ func (app *Engine) Transcript(ctx context.Context, ref ContentRef, request Trans
 
 // Both locks are held before checking the cache. A previous owner may have filled it.
 func (app *Engine) loadOrAcquireTranscript(ctx context.Context, ref ContentRef, request TranscriptRequest) (*Transcript, error) {
-	for _, source := range request.cacheSources() {
-		transcript, err := app.store.LoadTranscript(ref.CacheKey(), source)
-		if errors.Is(err, ErrStoreNotFound) || errors.Is(err, ErrStoreStale) {
-			continue
-		}
-		if err != nil {
-			trace.SpanFromContext(ctx).SetAttributes(attribute.String("tldw.cache.result", "read_error"))
-			return nil, fmt.Errorf("loading cached transcript: %w", err)
-		}
-		if transcript != nil && transcript.Source() == source && (!request.needsTimestamps() || transcript.HasTimestamps()) {
-			trace.SpanFromContext(ctx).SetAttributes(attribute.String("tldw.cache.result", "hit"), attribute.String("tldw.transcript.source", string(source)))
-			return transcript, nil
-		}
+	cached, err := app.cachedTranscript(ctx, ref.CacheKey(), request)
+	if cached != nil || err != nil {
+		return cached, err
 	}
-	trace.SpanFromContext(ctx).SetAttributes(attribute.String("tldw.cache.result", "miss"))
-	if request == HexOnly {
+	switch request {
+	case HexOnly:
 		return app.transcribeHexVideo(ctx, ref)
-	}
-	if request == PaidOnly {
+	case PaidOnly:
 		// An X post URL alone cannot establish whether it contains one video.
 		if ref.IsX() {
 			if _, err := app.resolveMetadata(ctx, ref); err != nil {
@@ -204,12 +193,39 @@ func (app *Engine) loadOrAcquireTranscript(ctx context.Context, ref ContentRef, 
 			}
 		}
 		return app.transcribeVideo(ctx, ref)
+	default:
+		return app.acquireCaptions(ctx, ref, request)
 	}
+}
 
+// A clean miss returns (nil, nil). A cache read failure must stop acquisition,
+// since repeating a previously paid transcription could incur another charge.
+func (app *Engine) cachedTranscript(ctx context.Context, key string, request TranscriptRequest) (*Transcript, error) {
+	span := trace.SpanFromContext(ctx)
+	for _, source := range request.cacheSources() {
+		transcript, err := app.store.LoadTranscript(key, source)
+		if errors.Is(err, ErrStoreNotFound) || errors.Is(err, ErrStoreStale) {
+			continue
+		}
+		if err != nil {
+			span.SetAttributes(attribute.String("tldw.cache.result", "read_error"))
+			return nil, fmt.Errorf("loading cached transcript: %w", err)
+		}
+		if transcript != nil && transcript.Source() == source && (!request.needsTimestamps() || transcript.HasTimestamps()) {
+			span.SetAttributes(attribute.String("tldw.cache.result", "hit"), attribute.String("tldw.transcript.source", string(source)))
+			return transcript, nil
+		}
+	}
+	span.SetAttributes(attribute.String("tldw.cache.result", "miss"))
+	return nil, nil
+}
+
+func (app *Engine) acquireCaptions(ctx context.Context, ref ContentRef, request TranscriptRequest) (*Transcript, error) {
 	if !ref.IsX() {
 		ctx = withYouTubeReadBudget(ctx)
 	}
-	metadata, err := app.resolveMetadataWithPolicy(ctx, ref, request == CaptionsThenPaid || request == CaptionsOrCachedHex || request == TimestampedTranscript)
+	refreshNegative := request == CaptionsThenPaid || request == CaptionsOrCachedHex || request == TimestampedTranscript
+	metadata, err := app.resolveMetadataWithPolicy(ctx, ref, refreshNegative)
 	if err != nil {
 		return nil, fmt.Errorf("checking video metadata: %w", err)
 	}
