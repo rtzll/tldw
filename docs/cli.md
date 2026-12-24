@@ -82,7 +82,7 @@ Run `tldw paths` to find the config, data, and cache directories. Edit
 
 ```toml
 openai_api_key = "your-key"
-tldr_model = "gpt-6-luna"
+# tldr_model = "gpt-6-luna"
 # transcription_backend = "hex"
 transcription_timeout = "10m"
 prompt = "tldr: {{.Transcript}}"
@@ -99,7 +99,9 @@ export TLDW_PROMPT="tldr: {{.Transcript}}"
 
 The CLI checks `--model`, `TLDW_TLDR_MODEL`, then `tldr_model` in that order.
 The default for a missing or blank setting is GPT-6 Luna (`gpt-6-luna`).
-An unsupported model produces an error.
+Leave `tldr_model` commented out to follow future defaults. Upgrades preserve
+existing overrides. If an older model is no longer supported, remove its
+setting or select a supported model.
 
 To change the default summary prompt, edit `prompt.txt` in the config
 directory. A `prompt` setting or `--prompt` flag can supply a template or

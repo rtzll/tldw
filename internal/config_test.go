@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/spf13/viper"
 )
 
 func TestInitConfigDefaultsToGPT6Luna(t *testing.T) {
@@ -30,7 +32,16 @@ func TestInitConfigDefaultsToGPT6Luna(t *testing.T) {
 	if err := EnsureDefaultConfig(configDir); err != nil {
 		t.Fatal(err)
 	}
-	embedded, err := InitConfig(filepath.Join(configDir, "config.toml"))
+	generated := filepath.Join(configDir, "config.toml")
+	v := viper.New()
+	v.SetConfigFile(generated)
+	if err := v.ReadInConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if v.InConfig("tldr_model") {
+		t.Fatal("generated configuration pins the summary model across upgrades")
+	}
+	embedded, err := InitConfig(generated)
 	if err != nil {
 		t.Fatal(err)
 	}

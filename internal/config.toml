@@ -2,8 +2,8 @@
 # Set your API key here or use OPENAI_API_KEY environment variable
 openai_api_key = ""
 
-# Model used for generating summaries (default: GPT-6 Luna)
-tldr_model = "gpt-6-luna"
+# Leave commented to follow tldw's default summary model across upgrades.
+# tldr_model = "gpt-6-luna"
 
 # Custom transcripts directory (optional)
 # By default, transcripts are stored in the XDG data directory
