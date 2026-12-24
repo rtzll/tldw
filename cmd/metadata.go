@@ -11,9 +11,8 @@ import (
 
 // metadataCmd represents the metadata command
 var metadataCmd = &cobra.Command{
-	Use:     "metadata <video-id-or-url>",
-	PreRunE: loadConfig,
-	Short:   "Get metadata from a YouTube video or single-video X post",
+	Use:   "metadata <video-id-or-url>",
+	Short: "Get metadata from a YouTube video or single-video X post",
 	Example: `  # Get metadata from YouTube video
   tldw metadata "https://www.youtube.com/watch?v=tAP1eZYEuKA"
   tldw metadata tAP1eZYEuKA
@@ -25,15 +24,19 @@ var metadataCmd = &cobra.Command{
   tldw metadata tAP1eZYEuKA --pretty`,
 	Args: arguments(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		app, err := newEngine(config, cmd.ErrOrStderr())
+		config, err := readMediaConfig(cmd)
 		if err != nil {
-			return fmt.Errorf("building application: %w", err)
+			return err
 		}
 		parsed, err := tldw.ParseVideoRef(args[0])
 		if err != nil {
 			return usageError{err}
 		}
 		return exportResult(cmd, func() ([]byte, error) {
+			app, err := newEngine(config, cmd.ErrOrStderr())
+			if err != nil {
+				return nil, fmt.Errorf("building application: %w", err)
+			}
 			var metadata *tldw.VideoMetadata
 			refresh, _ := cmd.Flags().GetBool("refresh")
 			if refresh {

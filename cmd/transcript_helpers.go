@@ -20,7 +20,11 @@ func requestedTranscriptFormat(cmd *cobra.Command) tldw.TranscriptRenderFormat {
 }
 
 // fetchTranscript retrieves a transcript with the requested fallback and format.
-func fetchTranscript(cmd *cobra.Command, app *tldw.Engine, config *internal.Config, parsed tldw.ContentRef) (string, error) {
+func fetchTranscript(cmd *cobra.Command, config *internal.Config, parsed tldw.ContentRef) (string, error) {
+	app, err := newEngine(config, cmd.ErrOrStderr())
+	if err != nil {
+		return "", fmt.Errorf("building application: %w", err)
+	}
 	format := requestedTranscriptFormat(cmd)
 	timestamps := format == tldw.TranscriptRenderFormatTimestamps
 	allowPaidTranscription, _ := cmd.Flags().GetBool("allow-paid-transcription")

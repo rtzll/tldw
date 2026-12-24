@@ -43,8 +43,12 @@ Transport options:
 
   # Set up Claude Desktop integration
   tldw mcp setup-claude`,
-	PreRunE: func(cmd *cobra.Command, _ []string) error {
-		if err := loadCommandConfig(cmd, internal.InitMCPConfig); err != nil {
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		config, err := readConfig(cmd, internal.InitMCPConfig)
+		if err != nil {
+			return err
+		}
+		if err := applyTranscriptionBackendFlag(cmd, config); err != nil {
 			return err
 		}
 		if cmd.Flags().Changed("allow-paid-transcription") {
@@ -53,9 +57,7 @@ Transport options:
 		// MCP uses stdio protocol, so disable all UI output including spinners
 		config.Verbose = false
 		config.Quiet = true
-		return nil
-	},
-	RunE: func(cmd *cobra.Command, args []string) error {
+
 		transport, _ := cmd.Flags().GetString("transport")
 		host, _ := cmd.Flags().GetString("host")
 		port, _ := cmd.Flags().GetInt("port")

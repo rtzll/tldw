@@ -1,17 +1,15 @@
 package cmd
 
 import (
-	"fmt"
-	"github.com/rtzll/tldw/internal/tldw"
-
 	"github.com/spf13/cobra"
+
+	"github.com/rtzll/tldw/internal/tldw"
 )
 
 // transcribeCmd represents the transcribe command
 var transcribeCmd = &cobra.Command{
-	Use:     "transcribe <video-id-or-url>",
-	PreRunE: loadConfig,
-	Short:   "Get a transcript from a YouTube video or single-video X post",
+	Use:   "transcribe <video-id-or-url>",
+	Short: "Get a transcript from a YouTube video or single-video X post",
 	Example: `  # Get transcript from YouTube captions
   tldw transcribe "https://www.youtube.com/watch?v=tAP1eZYEuKA"
   tldw transcribe tAP1eZYEuKA
@@ -26,9 +24,9 @@ var transcribeCmd = &cobra.Command{
   tldw transcribe tAP1eZYEuKA --allow-paid-transcription`,
 	Args: arguments(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		app, err := newEngine(config, cmd.ErrOrStderr())
+		config, err := readMediaConfig(cmd)
 		if err != nil {
-			return fmt.Errorf("building application: %w", err)
+			return err
 		}
 
 		ref, err := tldw.ParseVideoRef(args[0])
@@ -36,7 +34,7 @@ var transcribeCmd = &cobra.Command{
 			return usageError{err}
 		}
 		return exportResult(cmd, func() ([]byte, error) {
-			transcript, err := fetchTranscript(cmd, app, config, ref)
+			transcript, err := fetchTranscript(cmd, config, ref)
 			return []byte(transcript), err
 		})
 	},

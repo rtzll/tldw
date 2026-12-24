@@ -13,10 +13,6 @@ import (
 	"github.com/rtzll/tldw/internal/tldw"
 )
 
-var (
-	config *internal.Config
-)
-
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "tldw <video-or-playlist-id-or-url>",
@@ -51,43 +47,41 @@ or by editing the config file at $XDG_CONFIG_HOME/tldw/config.toml.`,
 
   # Run quietly without progress bars or extra output
   tldw "https://youtu.be/tAP1eZYEuKA" --quiet`,
-	PreRunE: func(cmd *cobra.Command, args []string) error {
-		if err := loadConfig(cmd, args); err != nil {
-			return err
-		}
-		if err := internal.EnsureDefaultConfig(config.ConfigDir); err != nil {
-			return fmt.Errorf("ensuring default config: %w", err)
-		}
-		if err := internal.EnsureDefaultPrompt(config.ConfigDir); err != nil {
-			return fmt.Errorf("ensuring default prompt: %w", err)
-		}
-		return nil
-	},
 	Args: arguments(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		ref, err := parseSummaryReference(args[0], cmd.Root().Commands())
+		config, err := readMediaConfig(cmd)
 		if err != nil {
-			return usageError{err}
-		}
-		if err := validateOpenAIRequirements(cmd, config); err != nil {
 			return err
 		}
-
-		if err := handlePromptFlag(cmd, config); err != nil {
-			return err
-		}
-		app, err := newEngine(config, cmd.ErrOrStderr())
-		if err != nil {
-			return fmt.Errorf("building application: %w", err)
-		}
-
-		allowPaidTranscription, _ := cmd.Flags().GetBool("allow-paid-transcription")
-		return runSummary(cmd, app, config, ref, allowPaidTranscription)
+		return summarize(cmd, args[0], config)
 	},
 }
 
-func loadConfig(cmd *cobra.Command, _ []string) error {
-	return loadCommandConfig(cmd, internal.InitConfig)
+func summarize(cmd *cobra.Command, input string, config *internal.Config) error {
+	ref, err := parseSummaryReference(input, cmd.Root().Commands())
+	if err != nil {
+		return usageError{err}
+	}
+	if err := internal.EnsureDefaultConfig(config.ConfigDir); err != nil {
+		return fmt.Errorf("ensuring default config: %w", err)
+	}
+	if err := internal.EnsureDefaultPrompt(config.ConfigDir); err != nil {
+		return fmt.Errorf("ensuring default prompt: %w", err)
+	}
+	if err := validateOpenAIRequirements(cmd, config); err != nil {
+		return err
+	}
+
+	if err := handlePromptFlag(cmd, config); err != nil {
+		return err
+	}
+	app, err := newEngine(config, cmd.ErrOrStderr())
+	if err != nil {
+		return fmt.Errorf("building application: %w", err)
+	}
+
+	allowPaidTranscription, _ := cmd.Flags().GetBool("allow-paid-transcription")
+	return runSummary(cmd, app, config, ref, allowPaidTranscription)
 }
 
 func readConfig(cmd *cobra.Command, initConfig func(string) (*internal.Config, error)) (*internal.Config, error) {
@@ -102,16 +96,20 @@ func readConfig(cmd *cobra.Command, initConfig func(string) (*internal.Config, e
 	return cfg, nil
 }
 
-func loadCommandConfig(cmd *cobra.Command, initConfig func(string) (*internal.Config, error)) error {
-	var err error
-	config, err = readConfig(cmd, initConfig)
+func readMediaConfig(cmd *cobra.Command) (*internal.Config, error) {
+	config, err := readConfig(cmd, internal.InitConfig)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := applyTranscriptionBackendFlag(cmd, config); err != nil {
-		return err
+	if cmd.Flags().Lookup("transcription-backend") != nil {
+		if err := applyTranscriptionBackendFlag(cmd, config); err != nil {
+			return nil, err
+		}
 	}
-	return applyOutputFlags(cmd, config)
+	if err := applyOutputFlags(cmd, config); err != nil {
+		return nil, err
+	}
+	return config, nil
 }
 
 // Execute handles process signals and translates the command outcome to an exit code.

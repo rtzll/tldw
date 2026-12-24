@@ -10,9 +10,8 @@ import (
 
 // cpCmd copies the transcript to the system clipboard instead of printing to stdout.
 var cpCmd = &cobra.Command{
-	Use:     "cp <video-id-or-url>",
-	PreRunE: loadConfig,
-	Short:   "Copy a YouTube or X video transcript to the clipboard",
+	Use:   "cp <video-id-or-url>",
+	Short: "Copy a YouTube or X video transcript to the clipboard",
 	Example: `  # Copy transcript from YouTube captions
   tldw cp "https://www.youtube.com/watch?v=tAP1eZYEuKA"
   tldw cp tAP1eZYEuKA
@@ -21,16 +20,16 @@ var cpCmd = &cobra.Command{
   tldw cp tAP1eZYEuKA --allow-paid-transcription`,
 	Args: arguments(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		app, err := newEngine(config, cmd.ErrOrStderr())
+		config, err := readMediaConfig(cmd)
 		if err != nil {
-			return fmt.Errorf("building application: %w", err)
+			return err
 		}
 
 		ref, err := tldw.ParseVideoRef(args[0])
 		if err != nil {
 			return usageError{err}
 		}
-		transcript, err := fetchTranscript(cmd, app, config, ref)
+		transcript, err := fetchTranscript(cmd, config, ref)
 		if err != nil {
 			return err
 		}
