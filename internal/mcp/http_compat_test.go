@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -82,6 +83,69 @@ func TestMCPHTTPProtocolCompatibility(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestMCPHTTPBodyLimit(t *testing.T) {
+	t.Parallel()
+	endpoint := startCompatibilityHTTPServer(t, NewMCPServer(&applicationStub{}, "test", nil, nil))
+	for _, path := range []string{"/", "/mcp"} {
+		body := strings.NewReader(strings.Repeat(" ", maxHTTPBodyBytes+1))
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+path, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.ContentLength = -1 // Exercise the streaming limit without a declared size.
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Fatalf("%s: status=%d, want 413", path, resp.StatusCode)
+		}
+	}
+}
+
+func TestMCPHTTPRejectsExcessRequestsAndReleasesSlots(t *testing.T) {
+	t.Parallel()
+	started := make(chan struct{}, maxHTTPRequests)
+	release := make(chan struct{})
+	handler := limitHTTPConcurrency(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp" {
+			started <- struct{}{}
+			<-release
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	done := make(chan int, maxHTTPRequests)
+	for range maxHTTPRequests {
+		go func() {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/mcp", nil))
+			done <- w.Code
+		}()
+	}
+	for range maxHTTPRequests {
+		<-started
+	}
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", nil))
+	close(release)
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("excess request: status=%d headers=%v", w.Code, w.Header())
+	}
+	for range maxHTTPRequests {
+		if code := <-done; code != http.StatusNoContent {
+			t.Fatalf("admitted request: status=%d", code)
+		}
+	}
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", nil))
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("slot not released: status=%d", w.Code)
 	}
 }
 

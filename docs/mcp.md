@@ -79,6 +79,13 @@ Use `tldw` as the command and `mcp` as its argument for stdio. For a local
 HTTP server, run `tldw mcp --transport=http` and connect to
 `http://127.0.0.1:8765/mcp`.
 
+Keep the HTTP listener on loopback. It does not authenticate clients.
+The server accepts request bodies up to 256 KiB and processes up to eight
+HTTP requests at once across `/mcp` and `/`. Send headers within five
+seconds and the full request within 15 seconds. These limits apply to
+incoming requests; large transcript responses can still stream. On HTTP
+503, wait for the `Retry-After` interval. On HTTP 413, reduce the request size.
+
 ## Tools
 
 By default the server exposes two tools. Both accept YouTube videos and

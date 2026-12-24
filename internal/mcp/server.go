@@ -536,17 +536,23 @@ func (s *MCPServer) Start(ctx context.Context, transport, host string, port int)
 			// need persistent sessions or server-initiated client requests.
 			Stateless:                    true,
 			PropagateRequestCancellation: true,
+			MaxRequestBodyBytes:          maxHTTPBodyBytes,
 		})
 		// Route only MCP endpoints to the protocol handler. In particular,
 		// unsupported OAuth discovery URLs must return 404 so tunnel clients
 		// recognize this as a plain MCP server, not malformed OAuth metadata.
 		mux := http.NewServeMux()
-		mux.Handle("/mcp", handler)
-		mux.Handle("/{$}", handler) // Preserve the legacy root endpoint.
+		limited := limitHTTPConcurrency(handler)
+		mux.Handle("/mcp", limited)
+		mux.Handle("/{$}", limited) // Preserve the legacy root endpoint.
 		httpServer := &http.Server{
-			Addr:        addr,
-			Handler:     traceHTTP(s.tracer, mux),
-			BaseContext: func(net.Listener) context.Context { return ctx },
+			Addr:              addr,
+			Handler:           traceHTTP(s.tracer, mux),
+			BaseContext:       func(net.Listener) context.Context { return ctx },
+			MaxHeaderBytes:    32 << 10,
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       15 * time.Second,
+			IdleTimeout:       time.Minute,
 		}
 		return serveHTTP(ctx, httpServer)
 	case "stdio":
@@ -557,6 +563,27 @@ func (s *MCPServer) Start(ctx context.Context, transport, host string, port int)
 	default:
 		return fmt.Errorf("invalid MCP transport %q; expected stdio or http", transport)
 	}
+}
+
+const (
+	maxHTTPBodyBytes = 256 << 10
+	maxHTTPRequests  = 8
+)
+
+// Both routes share one budget. Reject excess requests before the SDK reads
+// their bodies or allocates sessions. Long-running tool responses can stream.
+func limitHTTPConcurrency(next http.Handler) http.Handler {
+	slots := make(chan struct{}, maxHTTPRequests)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+			next.ServeHTTP(w, r)
+		default:
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "MCP server busy; retry later", http.StatusServiceUnavailable)
+		}
+	})
 }
 
 func serveHTTP(ctx context.Context, server *http.Server) error {
