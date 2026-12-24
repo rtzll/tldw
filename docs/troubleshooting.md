@@ -10,8 +10,11 @@ one track per download and excludes automatic translations.
 If the video has no captions, omit `--timestamps` and choose a
 [plain-text transcription option](cli.md#videos-without-captions).
 `tldw` caches a report of missing captions for 15 minutes. It checks again
-before falling back to paid transcription. A failed check, download, file
-read, or subtitle parse returns the underlying error.
+before falling back to paid transcription. For a failed check, download,
+file read, or subtitle parse, the CLI shows the underlying error. MCP returns
+a short description to keep local paths, command output and provider responses
+private. [Trace the request](#trace-a-failed-mcp-request) or reproduce it
+locally with `tldw transcribe <video-id> --verbose`.
 
 ## YouTube rate limits
 

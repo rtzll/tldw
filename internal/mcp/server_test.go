@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rtzll/tldw/internal/process"
 	"github.com/rtzll/tldw/internal/tldw"
 )
 
@@ -387,6 +388,36 @@ func TestMCPPaidTranscriptionRejectsTimestampsBeforeDownload(t *testing.T) {
 	}
 	if app.transcriptCalls != 0 {
 		t.Fatalf("Transcript() was called %d times, want 0", app.transcriptCalls)
+	}
+}
+
+func TestMCPToolErrorsOmitExternalDiagnostics(t *testing.T) {
+	commandErr := &process.CommandError{Name: "yt-dlp", Stderr: "private diagnostic", Err: errors.New("private failure")}
+	for _, tc := range []struct {
+		tool string
+		err  error
+		want string
+	}{
+		{"get_youtube_metadata", fmt.Errorf("private path: %w", commandErr), "getting video metadata"},
+		{"get_youtube_transcript", errors.Join(tldw.ErrDownloadFailed, commandErr), "video download failed"},
+		{"get_youtube_transcript", errors.Join(tldw.ErrCaptionsUnavailable, commandErr), "Captions are unavailable"},
+		{"transcribe_video_paid", errors.New("private provider response"), "paid transcription"},
+		{"get_youtube_metadata", fmt.Errorf("private data: %w", tldw.ErrXMultipleMedia), "multiple media items"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			app := &applicationStub{metadataErr: tc.err, transcriptErr: tc.err}
+			ctx, session := connectTestMCPClient(t, NewMCPServer(app, "test", nil, nil, WithPaidTranscription()))
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{
+				Name: tc.tool, Arguments: map[string]any{"url": "dQw4w9WgXcQ"},
+			})
+			if err != nil || !result.IsError {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			data, err := json.Marshal(result)
+			if err != nil || strings.Contains(string(data), "private") || !strings.Contains(textContent(t, result), tc.want) {
+				t.Fatalf("unexpected tool error: %s (%v)", data, err)
+			}
+		})
 	}
 }
 

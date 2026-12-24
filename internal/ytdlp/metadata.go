@@ -64,10 +64,10 @@ func (yt *Client) metadata(ctx context.Context, ref tldw.ContentRef) (*tldw.Vide
 
 	if ref.IsX() {
 		if raw.Type == "playlist" || raw.Type == "multi_video" {
-			return nil, fmt.Errorf("this X post contains multiple media items; supply a post with one video")
+			return nil, tldw.ErrXMultipleMedia
 		}
 		if raw.DisplayID != ref.ID() || len(raw.Formats) == 0 {
-			return nil, fmt.Errorf("this X post has no downloadable video of its own")
+			return nil, tldw.ErrXNoVideo
 		}
 	}
 

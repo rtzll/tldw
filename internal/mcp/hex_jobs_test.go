@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -378,6 +379,9 @@ func TestMCPHexJobFailureReportsUnavailableAndAllowsRetry(t *testing.T) {
 	out := structuredContent[mcpCaptionOutput](t, res)
 	if out.Status != "unavailable" || out.Reason != "hex_failed" || out.Backend != "hex" {
 		t.Fatalf("failed job output = %+v, want unavailable/hex_failed/hex", out)
+	}
+	if strings.Contains(textContent(t, res), "hex binary crashed") {
+		t.Fatal("returned raw Hex diagnostic to the client")
 	}
 	if server.hexJobs.lookup(id) != nil {
 		t.Fatal("failed job was not forgotten after being reported")

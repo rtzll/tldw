@@ -248,6 +248,21 @@ func youtubeRetry(err error) (*mcp.CallToolResult, int) {
 	return result, seconds
 }
 
+// Only known, static errors may cross the MCP boundary. The original chain
+// can include local paths, command output, signed URLs and provider responses.
+func toolFailure(operation string, err error) error {
+	for _, safe := range []error{
+		context.Canceled, context.DeadlineExceeded, tldw.ErrRateLimited,
+		tldw.ErrTranscriptTimestampsUnavailable, tldw.ErrDownloadFailed,
+		tldw.ErrXMultipleMedia, tldw.ErrXNoVideo,
+	} {
+		if errors.Is(err, safe) {
+			return fmt.Errorf("%s: %w", operation, safe)
+		}
+	}
+	return fmt.Errorf("%s failed; check the tldw server diagnostics", operation)
+}
+
 // handleGetMetadata implements the get_youtube_metadata tool
 func (s *MCPServer) handleGetMetadata(ctx context.Context, _ *mcp.CallToolRequest, input mcpGetMetadataInput) (*mcp.CallToolResult, mcpMetadataResult, error) {
 	var zero mcpMetadataResult
@@ -264,7 +279,7 @@ func (s *MCPServer) handleGetMetadata(ctx context.Context, _ *mcp.CallToolReques
 			output := mcpMetadataResult{Status: "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds}
 			return mcpStructuredError(result, output), output, nil
 		}
-		return nil, zero, fmt.Errorf("metadata error: %w", err)
+		return nil, zero, toolFailure("getting video metadata", err)
 	}
 
 	details, output := formatMetadata(metadata)
@@ -390,7 +405,7 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 			}
 			return s.hexJobResult(ctx, parsed, input, job)
 		}
-		if errors.Is(err, tldw.ErrCaptionsUnavailable) {
+		if errors.Is(err, tldw.ErrCaptionsUnavailable) || errors.Is(err, tldw.ErrTranscriptTimestampsUnavailable) {
 			output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL(), IncludeTimestamps: includeTimestamps}}
 			message := "Captions are unavailable for this video."
 			output.Status, output.Reason = "unavailable", "captions_unavailable"
@@ -405,7 +420,7 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 			result.IsError = true
 			return mcpStructuredError(result, output), output, nil
 		}
-		return nil, zero, fmt.Errorf("getting transcript: %w", err)
+		return nil, zero, toolFailure("getting transcript", err)
 	}
 	return s.transcriptResult(ctx, parsed, input, format, structured)
 }
@@ -430,7 +445,7 @@ func (s *MCPServer) hexJobResult(ctx context.Context, ref tldw.ContentRef, input
 		}
 		if job.err != nil {
 			output.Status, output.Reason = "unavailable", "hex_failed"
-			return mcpTextResult(job.err.Error()), output, nil
+			return mcpTextResult(toolFailure("Hex transcription", job.err).Error()), output, nil
 		}
 		return s.transcriptResult(ctx, ref, input, tldw.TranscriptRenderFormatPlain, job.transcript)
 	default:
@@ -489,7 +504,7 @@ func (s *MCPServer) handlePaidTranscription(ctx context.Context, _ *mcp.CallTool
 
 	structured, err := s.engine.Transcript(ctx, parsed, tldw.PaidOnly)
 	if err != nil {
-		return nil, zero, fmt.Errorf("failed to transcribe audio with OpenAI: %w", err)
+		return nil, zero, toolFailure("paid transcription", err)
 	}
 	transcript, err := structured.Render(tldw.TranscriptRenderFormatPlain)
 	if err != nil {

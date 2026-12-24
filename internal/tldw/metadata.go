@@ -1,8 +1,14 @@
 package tldw
 
 import (
+	"errors"
 	"slices"
 	"time"
+)
+
+var (
+	ErrXMultipleMedia = errors.New("this X post contains multiple media items; supply a post with one video")
+	ErrXNoVideo       = errors.New("this X post has no downloadable video of its own")
 )
 
 // VideoMetadata contains transport-neutral video information.
