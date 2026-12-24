@@ -29,7 +29,7 @@ func TestMissingTrackRefreshesOnceAndExcludesOnlyFailedSource(t *testing.T) {
 	manual := tldw.CaptionTrack{Language: "en", Direct: true}
 	initial := &tldw.VideoMetadata{Channel: "Channel", HasCaptions: true, CaptionLanguages: []string{"en-orig"}, CaptionTracks: []tldw.CaptionTrack{missing}}
 	fresh := &tldw.VideoMetadata{Channel: "Channel", HasCaptions: true, CaptionLanguages: []string{"en", "en-orig"}, CaptionTracks: []tldw.CaptionTrack{missing, manual}}
-	video := &captionTrackVideoStub{videoStub: videoStub{metadata: fresh}}
+	video := &captionTrackVideoStub{metadata: fresh}
 	video.fetch = func(metadata *tldw.VideoMetadata) (*tldw.Transcript, error) {
 		if video.captionCalls == 1 {
 			return nil, &tldw.CaptionTrackUnavailableError{Track: missing}
@@ -57,7 +57,7 @@ func TestMissingTrackRefreshFailureDoesNotRetryOrSpend(t *testing.T) {
 	for _, cause := range []error{errors.New("lookup failed"), context.Canceled, context.DeadlineExceeded, tldw.ErrRateLimited} {
 		t.Run(cause.Error(), func(t *testing.T) {
 			missing := tldw.CaptionTrack{Language: "en-orig", Automatic: true, Direct: true}
-			video := &captionTrackVideoStub{videoStub: videoStub{metadataErr: cause}}
+			video := &captionTrackVideoStub{metadataErr: cause}
 			video.fetch = func(*tldw.VideoMetadata) (*tldw.Transcript, error) {
 				return nil, &tldw.CaptionTrackUnavailableError{Track: missing}
 			}
@@ -79,7 +79,7 @@ func TestMissingTrackRefreshFailureDoesNotRetryOrSpend(t *testing.T) {
 func TestMissingTracksDoNotLoopAfterRefresh(t *testing.T) {
 	track := tldw.CaptionTrack{Language: "en-orig", Automatic: true, Direct: true}
 	metadata := &tldw.VideoMetadata{Channel: "Channel", HasCaptions: true, CaptionLanguages: []string{"en-orig"}, CaptionTracks: []tldw.CaptionTrack{track}}
-	video := &captionTrackVideoStub{videoStub: videoStub{metadata: metadata}}
+	video := &captionTrackVideoStub{metadata: metadata}
 	video.fetch = func(*tldw.VideoMetadata) (*tldw.Transcript, error) { return nil, tldw.ErrCaptionsUnavailable }
 	engine, err := tldw.NewEngine(tldw.Config{}, tldw.Dependencies{Video: video, Store: &memoryStore{metadata: metadata}, AI: &aiStub{}, Prompts: &promptStub{}})
 	if err != nil {
@@ -110,7 +110,7 @@ func TestCaptionRecoveryCannotChangeStrategiesOnTheSecondAttempt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				metadata := &tldw.VideoMetadata{Channel: "Channel", HasCaptions: true, CaptionLanguages: []string{"en"}}
-				video := &captionTrackVideoStub{videoStub: videoStub{metadata: metadata}}
+				video := &captionTrackVideoStub{metadata: metadata}
 				video.fetch = func(*tldw.VideoMetadata) (*tldw.Transcript, error) {
 					if video.captionCalls == 1 {
 						return nil, tc.first
@@ -164,7 +164,7 @@ func TestMissingTrackRetryTerminalErrorDoesNotSpend(t *testing.T) {
 			missing := tldw.CaptionTrack{Language: "en-orig", Automatic: true, Direct: true}
 			manual := tldw.CaptionTrack{Language: "en", Direct: true}
 			metadata := &tldw.VideoMetadata{Channel: "Channel", HasCaptions: true, CaptionLanguages: []string{"en", "en-orig"}, CaptionTracks: []tldw.CaptionTrack{missing, manual}}
-			video := &captionTrackVideoStub{videoStub: videoStub{metadata: metadata}}
+			video := &captionTrackVideoStub{metadata: metadata}
 			video.fetch = func(*tldw.VideoMetadata) (*tldw.Transcript, error) {
 				if video.captionCalls == 1 {
 					return nil, &tldw.CaptionTrackUnavailableError{Track: missing}
@@ -235,7 +235,7 @@ func TestLegacyPositiveMetadataAndCaptionsAreReacquired(t *testing.T) {
 	}
 	track := tldw.CaptionTrack{Language: "en-orig", Automatic: true, Direct: true}
 	metadata := &tldw.VideoMetadata{Channel: "Channel", HasCaptions: true, CaptionLanguages: []string{"en", "en-orig"}, CaptionTracks: []tldw.CaptionTrack{track}}
-	video := &captionTrackVideoStub{videoStub: videoStub{metadata: metadata}}
+	video := &captionTrackVideoStub{metadata: metadata}
 	video.fetch = func(got *tldw.VideoMetadata) (*tldw.Transcript, error) {
 		if !reflect.DeepEqual(got.CaptionTracks, metadata.CaptionTracks) {
 			t.Fatalf("old metadata used: %+v", got)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -217,9 +218,7 @@ func requestCompatibilityMCP(t *testing.T, endpoint, version, method string, par
 		req.Header.Set("MCP-Name", name)
 	}
 	for _, header := range headers {
-		for k, values := range header {
-			req.Header[k] = values
-		}
+		maps.Copy(req.Header, header)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -244,9 +243,9 @@ func requestCompatibilityMCP(t *testing.T, endpoint, version, method string, par
 	}
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		var data []string
-		for _, line := range strings.Split(string(body), "\n") {
-			if strings.HasPrefix(line, "data:") {
-				data = append(data, strings.TrimPrefix(line, "data:"))
+		for line := range strings.SplitSeq(string(body), "\n") {
+			if value, ok := strings.CutPrefix(line, "data:"); ok {
+				data = append(data, value)
 			}
 		}
 		body = []byte(strings.Join(data, "\n"))

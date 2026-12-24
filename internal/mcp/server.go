@@ -359,8 +359,8 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 	}
 	if result, seconds := youtubeRetry(err); result != nil {
 		output := mcpCaptionOutput{
-			mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL(), IncludeTimestamps: input.IncludeTimestamps},
-			Status:              "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds,
+			URL: parsed.URL(), IncludeTimestamps: input.IncludeTimestamps,
+			Status: "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds,
 		}
 		return mcpStructuredError(result, output), output, nil
 	}
@@ -374,7 +374,7 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 }
 
 func (s *MCPServer) unavailableCaptions(ref tldw.ContentRef, input mcpGetTranscriptInput, err error) (*mcp.CallToolResult, mcpCaptionOutput, error) {
-	output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{URL: ref.URL(), IncludeTimestamps: input.IncludeTimestamps}}
+	output := mcpCaptionOutput{URL: ref.URL(), IncludeTimestamps: input.IncludeTimestamps}
 	message := "Captions are unavailable for this video."
 	output.Status, output.Reason = "unavailable", "captions_unavailable"
 	if input.IncludeTimestamps {
@@ -395,8 +395,8 @@ func (s *MCPServer) startHexTranscription(ctx, lifetime context.Context, ref tld
 		trace.SpanFromContext(ctx).SetAttributes(attribute.Int("tldw.hex.jobs.active", maxActiveHexJobs),
 			attribute.Int("tldw.hex.jobs.limit", maxActiveHexJobs))
 		output := mcpCaptionOutput{
-			mcpTranscriptOutput: mcpTranscriptOutput{URL: ref.URL()},
-			Status:              "unavailable", Backend: "hex", Reason: "queue_full", RetryAfterSeconds: hexRetryAfterSeconds,
+			URL: ref.URL(), Status: "unavailable", Backend: "hex",
+			Reason: "queue_full", RetryAfterSeconds: hexRetryAfterSeconds,
 		}
 		return mcpTextResult("The Hex queue is full. Retry get_youtube_transcript with the same URL in 15 seconds."), output, nil
 	}
@@ -420,7 +420,7 @@ func (s *MCPServer) hexJobResult(ctx context.Context, ref tldw.ContentRef, input
 	if err := ctx.Err(); err != nil {
 		return nil, mcpCaptionOutput{}, err
 	}
-	output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{URL: ref.URL()}, Backend: "hex"}
+	output := mcpCaptionOutput{URL: ref.URL(), Backend: "hex"}
 	span := trace.SpanFromContext(ctx)
 	if job.spanContext.IsValid() && span.SpanContext().SpanID() != job.initiator {
 		span.AddLink(trace.Link{
@@ -452,12 +452,13 @@ func (s *MCPServer) transcriptResult(ctx context.Context, parsed tldw.ContentRef
 		return nil, zero, err
 	}
 
-	output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{
+	output := mcpCaptionOutput{
 		URL:               parsed.URL(),
 		Transcript:        transcript,
 		Source:            string(structured.Source()),
 		IncludeTimestamps: input.IncludeTimestamps,
-	}, Status: "ready"}
+		Status:            "ready",
+	}
 	if structured.Source() == tldw.TranscriptSourceHex {
 		output.Backend = "hex"
 	}

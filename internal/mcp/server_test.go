@@ -562,13 +562,11 @@ func TestMCPServerSerializesStdioToolHandlers(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 10 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if _, err := handler(context.Background(), mcpMethodCallTool, nil); err != nil {
 				t.Errorf("handler returned error: %v", err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

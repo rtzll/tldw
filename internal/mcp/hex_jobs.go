@@ -75,9 +75,7 @@ func (q *hexJobs) start(ctx context.Context, engine MCPApplication, ref tldw.Con
 	q.jobs[key] = job
 	waitInline = q.active == 0
 	q.active++
-	q.workers.Add(1)
-	go func() {
-		defer q.workers.Done()
+	q.workers.Go(func() {
 		job.transcript, job.err = engine.Transcript(ctx, ref, tldw.HexOnly)
 		job.completedAt = time.Now()
 		tldw.EndOperation(span, job.err)
@@ -95,7 +93,7 @@ func (q *hexJobs) start(ctx context.Context, engine MCPApplication, ref tldw.Con
 			}
 		}
 		close(job.done)
-	}()
+	})
 	return job, waitInline, nil
 }
 
