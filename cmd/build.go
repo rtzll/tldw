@@ -52,12 +52,13 @@ func buildEngine(config *internal.Config, log tldw.LogSink) (*tldw.Engine, error
 			TranscriptionTimeout: config.TranscriptionTimeout,
 		},
 		tldw.Dependencies{
-			Video:   video,
-			Store:   store.NewFile(config.TranscriptsDir),
-			AI:      ai,
-			Hex:     hex,
-			Prompts: internal.NewPromptManager(config.ConfigDir, config.Prompt),
-			Log:     log,
+			Video:     video,
+			Store:     store.NewFile(config.TranscriptsDir),
+			HoldAudio: store.AudioCache{Dir: config.CacheDir}.Hold,
+			AI:        ai,
+			Hex:       hex,
+			Prompts:   internal.NewPromptManager(config.ConfigDir, config.Prompt),
+			Log:       log,
 		},
 	)
 }

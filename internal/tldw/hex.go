@@ -14,6 +14,11 @@ func (app *Engine) transcribeHexVideo(ctx context.Context, ref ContentRef) (*Tra
 	if !app.HexEnabled() {
 		return nil, fmt.Errorf("transcription backend Hex is disabled")
 	}
+	release, err := app.retainAudio(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	audioFile, err := runHexStage(ctx, app.hexDownloads, app.config.TranscriptionTimeout, "hex.audio.prepare", func(stageCtx context.Context) (string, error) {
 		return app.video.DownloadAudio(stageCtx, ref)
 	})

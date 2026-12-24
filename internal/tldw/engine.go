@@ -357,6 +357,23 @@ func (app *Engine) useOrRefreshMetadata(ctx context.Context, ref ContentRef, cac
 	return refreshed, nil
 }
 
+// Protect the download through the last read by the transcriber, including
+// any time spent waiting for a Hex inference slot.
+func (app *Engine) retainAudio(ctx context.Context, ref ContentRef) (func(), error) {
+	if app.holdAudio == nil {
+		return func() {}, nil
+	}
+	lock, err := app.holdAudio(ctx, ref.CacheKey())
+	if err != nil {
+		return nil, fmt.Errorf("locking cached audio: %w", err)
+	}
+	return func() {
+		if err := lock.Close(); err != nil {
+			app.log.Printf("Warning: releasing cached audio: %v\n", err)
+		}
+	}, nil
+}
+
 func (app *Engine) transcribeVideo(ctx context.Context, ref ContentRef) (*Transcript, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -365,6 +382,11 @@ func (app *Engine) transcribeVideo(ctx context.Context, ref ContentRef) (*Transc
 	if err := app.ai.CheckTranscription(); err != nil {
 		return nil, err
 	}
+	release, err := app.retainAudio(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	audioFile, err := app.video.DownloadAudio(ctx, ref)
 	if err != nil {
 		return nil, fmt.Errorf("downloading audio: %w", err)

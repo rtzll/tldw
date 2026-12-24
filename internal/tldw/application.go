@@ -3,6 +3,7 @@ package tldw
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -17,12 +18,13 @@ type PromptBuilder interface {
 
 // Dependencies contains the collaborators required by every Engine instance.
 type Dependencies struct {
-	Video   VideoAdapter
-	Store   VideoStore
-	AI      AIAdapter
-	Hex     AudioTranscriber
-	Prompts PromptBuilder
-	Log     LogSink
+	Video     VideoAdapter
+	Store     VideoStore
+	AI        AIAdapter
+	Hex       AudioTranscriber
+	Prompts   PromptBuilder
+	Log       LogSink
+	HoldAudio func(context.Context, string) (io.Closer, error)
 }
 
 // Engine is the application's deep module and owns workflow policy.
@@ -40,6 +42,7 @@ type Engine struct {
 	metadataWork   workGates
 	hexDownloads   chan struct{}
 	hexInference   chan struct{}
+	holdAudio      func(context.Context, string) (io.Closer, error)
 }
 
 // NewEngine initializes a fully usable application module.
@@ -71,6 +74,7 @@ func NewEngine(config Config, dependencies Dependencies) (*Engine, error) {
 		promptManager: dependencies.Prompts,
 		config:        config,
 		log:           log,
+		holdAudio:     dependencies.HoldAudio,
 	}
 	if app.HexEnabled() {
 		app.hexDownloads = make(chan struct{}, 2)
