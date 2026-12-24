@@ -7,6 +7,7 @@
 # vim: set ts=2 sw=2 tw=0 fo=cnqoj
 
 version: 2
+project_name: tldw
 
 builds:
   - env:
@@ -34,6 +35,8 @@ archives:
     files:
       - LICENSE
       - README.md
+      - docs/*.md
+      - assets/*-screenshot.png
 
 checksum:
   name_template: "tldw_checksums.txt"   # produces SHA-256 by default

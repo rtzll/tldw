@@ -4,6 +4,9 @@
 module. Dependencies point inward: transports compose the application, while the
 application knows only domain interfaces.
 
+Release archives include all four guides and their screenshots. Links to Go
+files in this guide are relative to the [source repository](https://github.com/rtzll/tldw).
+
 ## Package map
 
 ```text
