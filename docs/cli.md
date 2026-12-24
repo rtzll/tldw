@@ -17,7 +17,8 @@ tldw transcribe tAP1eZYEuKA -o transcript.txt
 tldw cp tAP1eZYEuKA  # Copy the transcript to the clipboard
 ```
 
-`--timestamps` requires captions with timing data. Omit it for plain text.
+`--timestamps` works with `transcribe` and `cp` and requires captions with
+timing data. Omit it for plain text. Summary commands do not accept this flag.
 The CLI and [MCP server](mcp.md) share a local transcript cache.
 
 ## Videos without captions

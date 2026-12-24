@@ -118,7 +118,7 @@ func init() {
 	rootCmd.SilenceUsage = true
 	rootCmd.SilenceErrors = true
 	rootCmd.SetFlagErrorFunc(flagError)
-	addTranscriptionFlags(rootCmd)
+	addFallbackFlags(rootCmd)
 	addOpenAIFlags(rootCmd)
 	rootCmd.PersistentFlags().Bool("non-interactive", false, "Disable interactive prompts")
 	rootCmd.PersistentFlags().BoolP("verbose", "v", false, "Enable verbose output for debugging")

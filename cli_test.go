@@ -73,6 +73,8 @@ func TestCLIErrors(t *testing.T) {
 		{[]string{"stats", "--json", "--config", "missing.toml"}, 1, "operation_failed"},
 		{[]string{"metadata", "nonsense"}, 2, "invalid_arguments"},
 		{[]string{"transcribe"}, 2, ""},
+		{[]string{"dQw4w9WgXcQ", "--timestamps"}, 2, ""},
+		{[]string{"PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq", "--timestamps"}, 2, ""},
 		{[]string{"mcp", "--transport", "unknown"}, 2, ""},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
@@ -173,12 +175,15 @@ func TestCLIFileExports(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	transcript, err := tldw.NewCaptionTranscript(id, track, "hello", nil)
+	transcript, err := tldw.NewCaptionTranscript(id, track, "", []tldw.TranscriptSegment{{Start: 65, Text: "hello"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := cache.SaveTranscript(transcript); err != nil {
 		t.Fatal(err)
+	}
+	if out, diag, code := runCLI(t, cliCommand(t, dir, "transcribe", id, "--timestamps")); code != 0 || out != "[01:05] hello\n" {
+		t.Fatalf("timestamps: %d %q %q", code, out, diag)
 	}
 	for _, name := range []string{"metadata", "transcribe"} {
 		t.Run(name, func(t *testing.T) {

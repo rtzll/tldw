@@ -10,8 +10,12 @@ import (
 )
 
 func addTranscriptionFlags(cmd *cobra.Command) {
-	cmd.Flags().Bool("allow-paid-transcription", false, "Use paid OpenAI transcription if captions are unavailable")
+	addFallbackFlags(cmd)
 	cmd.Flags().Bool("timestamps", false, "Include timestamps in transcript output when caption timing data is available")
+}
+
+func addFallbackFlags(cmd *cobra.Command) {
+	cmd.Flags().Bool("allow-paid-transcription", false, "Use paid OpenAI transcription if captions are unavailable")
 	addTranscriptionBackendFlag(cmd)
 }
 
