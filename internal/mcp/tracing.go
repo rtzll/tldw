@@ -69,6 +69,21 @@ func traceToolCalls(tracer trace.Tracer, transport string) mcp.Middleware {
 	}
 }
 
+func recordTranscriptStatus(span trace.Span, response mcpCaptionOutput) {
+	if response.Status != "" {
+		span.SetAttributes(attribute.String("tldw.transcript.status", response.Status))
+	}
+	if response.Source != "" {
+		span.SetAttributes(attribute.String("tldw.transcript.source", response.Source))
+	}
+	if response.Backend != "" {
+		span.SetAttributes(attribute.String("tldw.transcript.backend", response.Backend))
+	}
+	if response.Reason != "" {
+		span.SetAttributes(attribute.String("tldw.transcript.reason", response.Reason))
+	}
+}
+
 func protocolErrorWithTraceID(err error, id trace.TraceID) error {
 	if !id.IsValid() {
 		return err

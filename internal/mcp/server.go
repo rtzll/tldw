@@ -340,29 +340,12 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 	}
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(attribute.String("tldw.video.id", parsed.CacheKey()))
-	defer func() {
-		if response.Status != "" {
-			span.SetAttributes(attribute.String("tldw.transcript.status", response.Status))
-		}
-		if response.Source != "" {
-			span.SetAttributes(attribute.String("tldw.transcript.source", response.Source))
-		}
-		if response.Backend != "" {
-			span.SetAttributes(attribute.String("tldw.transcript.backend", response.Backend))
-		}
-		if response.Reason != "" {
-			span.SetAttributes(attribute.String("tldw.transcript.reason", response.Reason))
-		}
-	}()
-	includeTimestamps := input.IncludeTimestamps
+	defer func() { recordTranscriptStatus(span, response) }()
 
 	format := tldw.TranscriptRenderFormatPlain
-	if includeTimestamps {
-		format = tldw.TranscriptRenderFormatTimestamps
-	}
-
 	request := tldw.CaptionsOnly
-	if includeTimestamps {
+	if input.IncludeTimestamps {
+		format = tldw.TranscriptRenderFormatTimestamps
 		request = tldw.TimestampedCaptions
 	} else if s.hexJobs != nil {
 		if job := s.hexJobs.lookup(parsed.CacheKey()); job != nil {
@@ -371,58 +354,66 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 		request = tldw.CaptionsOrCachedHex
 	}
 	structured, err := s.engine.Transcript(ctx, parsed, request)
-	if err != nil {
-		if result, seconds := youtubeRetry(err); result != nil {
-			output := mcpCaptionOutput{
-				mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL(), IncludeTimestamps: includeTimestamps},
-				Status:              "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds,
-			}
-			return mcpStructuredError(result, output), output, nil
-		}
-		if request == tldw.CaptionsOrCachedHex && tldw.CanOfferPaidTranscription(err) {
-			job, waitInline, err := s.beginHexJob(lifetime, ctx, parsed)
-			if errors.Is(err, errHexQueueFull) {
-				span.SetAttributes(attribute.Int("tldw.hex.jobs.active", maxActiveHexJobs),
-					attribute.Int("tldw.hex.jobs.limit", maxActiveHexJobs))
-				output := mcpCaptionOutput{
-					mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL()},
-					Status:              "unavailable", Backend: "hex", Reason: "queue_full", RetryAfterSeconds: hexRetryAfterSeconds,
-				}
-				return mcpTextResult("The Hex queue is full. Retry get_youtube_transcript with the same URL in 15 seconds."), output, nil
-			}
-			if err != nil {
-				return nil, zero, err
-			}
-			if waitInline {
-				timer := time.NewTimer(hexInlineWait)
-				defer timer.Stop()
-				select {
-				case <-job.done:
-				case <-timer.C:
-				case <-ctx.Done():
-					return nil, zero, ctx.Err()
-				}
-			}
-			return s.hexJobResult(ctx, parsed, input, job)
-		}
-		if errors.Is(err, tldw.ErrCaptionsUnavailable) || errors.Is(err, tldw.ErrTranscriptTimestampsUnavailable) {
-			output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL(), IncludeTimestamps: includeTimestamps}}
-			message := "Captions are unavailable for this video."
-			output.Status, output.Reason = "unavailable", "captions_unavailable"
-			if includeTimestamps {
-				output.Reason = "timestamps_unavailable"
-				message = "Timestamps are unavailable. Retry with include_timestamps omitted for a plain-text transcript."
-			} else if s.allowPaidTranscription && tldw.CanOfferPaidTranscription(err) {
-				output.Status, output.NextTool = "approval_required", "transcribe_video_paid"
-				message += " Offer transcribe_video_paid for a plain-text transcript (paid) and ask for confirmation first."
-			}
-			result := mcpTextResult(message)
-			result.IsError = true
-			return mcpStructuredError(result, output), output, nil
-		}
-		return nil, zero, toolFailure("getting transcript", err)
+	if err == nil {
+		return s.transcriptResult(ctx, parsed, input, format, structured)
 	}
-	return s.transcriptResult(ctx, parsed, input, format, structured)
+	if result, seconds := youtubeRetry(err); result != nil {
+		output := mcpCaptionOutput{
+			mcpTranscriptOutput: mcpTranscriptOutput{URL: parsed.URL(), IncludeTimestamps: input.IncludeTimestamps},
+			Status:              "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds,
+		}
+		return mcpStructuredError(result, output), output, nil
+	}
+	if request == tldw.CaptionsOrCachedHex && tldw.CanOfferPaidTranscription(err) {
+		return s.startHexTranscription(ctx, lifetime, parsed, input)
+	}
+	if errors.Is(err, tldw.ErrCaptionsUnavailable) || errors.Is(err, tldw.ErrTranscriptTimestampsUnavailable) {
+		return s.unavailableCaptions(parsed, input, err)
+	}
+	return nil, zero, toolFailure("getting transcript", err)
+}
+
+func (s *MCPServer) unavailableCaptions(ref tldw.ContentRef, input mcpGetTranscriptInput, err error) (*mcp.CallToolResult, mcpCaptionOutput, error) {
+	output := mcpCaptionOutput{mcpTranscriptOutput: mcpTranscriptOutput{URL: ref.URL(), IncludeTimestamps: input.IncludeTimestamps}}
+	message := "Captions are unavailable for this video."
+	output.Status, output.Reason = "unavailable", "captions_unavailable"
+	if input.IncludeTimestamps {
+		output.Reason = "timestamps_unavailable"
+		message = "Timestamps are unavailable. Retry with include_timestamps omitted for a plain-text transcript."
+	} else if s.allowPaidTranscription && tldw.CanOfferPaidTranscription(err) {
+		output.Status, output.NextTool = "approval_required", "transcribe_video_paid"
+		message += " Offer transcribe_video_paid for a plain-text transcript (paid) and ask for confirmation first."
+	}
+	result := mcpTextResult(message)
+	result.IsError = true
+	return mcpStructuredError(result, output), output, nil
+}
+
+func (s *MCPServer) startHexTranscription(ctx, lifetime context.Context, ref tldw.ContentRef, input mcpGetTranscriptInput) (*mcp.CallToolResult, mcpCaptionOutput, error) {
+	job, waitInline, err := s.beginHexJob(lifetime, ctx, ref)
+	if errors.Is(err, errHexQueueFull) {
+		trace.SpanFromContext(ctx).SetAttributes(attribute.Int("tldw.hex.jobs.active", maxActiveHexJobs),
+			attribute.Int("tldw.hex.jobs.limit", maxActiveHexJobs))
+		output := mcpCaptionOutput{
+			mcpTranscriptOutput: mcpTranscriptOutput{URL: ref.URL()},
+			Status:              "unavailable", Backend: "hex", Reason: "queue_full", RetryAfterSeconds: hexRetryAfterSeconds,
+		}
+		return mcpTextResult("The Hex queue is full. Retry get_youtube_transcript with the same URL in 15 seconds."), output, nil
+	}
+	if err != nil {
+		return nil, mcpCaptionOutput{}, err
+	}
+	if waitInline {
+		timer := time.NewTimer(hexInlineWait)
+		defer timer.Stop()
+		select {
+		case <-job.done:
+		case <-timer.C:
+		case <-ctx.Done():
+			return nil, mcpCaptionOutput{}, ctx.Err()
+		}
+	}
+	return s.hexJobResult(ctx, ref, input, job)
 }
 
 func (s *MCPServer) hexJobResult(ctx context.Context, ref tldw.ContentRef, input mcpGetTranscriptInput, job *hexJob) (*mcp.CallToolResult, mcpCaptionOutput, error) {
