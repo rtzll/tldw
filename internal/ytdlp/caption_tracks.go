@@ -1,8 +1,10 @@
 package ytdlp
 
 import (
+	"cmp"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -26,46 +28,58 @@ func (track directTrack) provenance() tldw.CaptionTrack {
 // selectCaptionTrack chooses one direct track. Original English automatic
 // captions come first, followed by manual English and native-language captions.
 func selectCaptionTrack(tracks []tldw.CaptionTrack, originalLanguage string) (directTrack, bool) {
-	var best tldw.CaptionTrack
-	bestPriority, bestVariant := 100, 100
-	found := false
+	var best directTrack
+	var rank captionRank
 	for _, track := range tracks {
 		if !track.Direct || track.Language == "live_chat" || !captionLanguagePattern.MatchString(track.Language) {
 			continue
 		}
-		language := strings.TrimSuffix(track.Language, "-orig")
-		english := language == "en" || strings.HasPrefix(language, "en-")
-		priority := 6
-		switch {
-		case english && track.Automatic && strings.HasSuffix(track.Language, "-orig"):
-			priority = 0
-		case english && track.Automatic:
-			priority = 1
-		case english:
-			priority = 2
-		case originalLanguage != "" && language == originalLanguage:
-			priority = 3
-		case track.Automatic && strings.HasSuffix(track.Language, "-orig"):
-			priority = 4
-		case !track.Automatic:
-			priority = 5
-		}
-		variant := len(englishCaptionPreference)
-		for i, preferred := range englishCaptionPreference {
-			if language == preferred {
-				variant = i
-				break
-			}
-		}
-		if track.Language == "en-orig" {
-			variant = -1
-		}
-		if !found || priority < bestPriority || (priority == bestPriority &&
-			(variant < bestVariant || (variant == bestVariant && track.Language < best.Language))) {
-			best, bestPriority, bestVariant, found = track, priority, variant, true
+		candidate := rankCaption(track, originalLanguage)
+		if best.Language == "" || candidate.before(rank) {
+			best = directTrack{Language: track.Language, Automatic: track.Automatic}
+			rank = candidate
 		}
 	}
-	return directTrack{Language: best.Language, Automatic: best.Automatic}, found
+	return best, best.Language != ""
+}
+
+type captionRank struct {
+	priority int
+	variant  int
+	language string
+}
+
+func (r captionRank) before(other captionRank) bool {
+	return cmp.Or(cmp.Compare(r.priority, other.priority), cmp.Compare(r.variant, other.variant),
+		cmp.Compare(r.language, other.language)) < 0
+}
+
+func rankCaption(track tldw.CaptionTrack, originalLanguage string) captionRank {
+	language, original := strings.CutSuffix(track.Language, "-orig")
+	rank := captionRank{language: track.Language, variant: slices.Index(englishCaptionPreference, language)}
+	if track.Language == "en-orig" {
+		rank.variant = -1
+	} else if rank.variant < 0 {
+		rank.variant = len(englishCaptionPreference)
+	}
+	english := language == "en" || strings.HasPrefix(language, "en-")
+	switch {
+	case english && track.Automatic && original:
+		rank.priority = 0
+	case english && track.Automatic:
+		rank.priority = 1
+	case english:
+		rank.priority = 2
+	case language == originalLanguage:
+		rank.priority = 3
+	case track.Automatic && original:
+		rank.priority = 4
+	case !track.Automatic:
+		rank.priority = 5
+	default:
+		rank.priority = 6
+	}
+	return rank
 }
 
 func extractCaptionTracks(subtitles, automatic map[string]any) []tldw.CaptionTrack {

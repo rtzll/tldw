@@ -29,6 +29,9 @@ func TestSelectDirectCaptionTrack(t *testing.T) {
 	}{
 		{"English original despite Arabic metadata", []tldw.CaptionTrack{automatic("ar-orig"), translated, automatic("en-orig")}, "ar", automatic("en-orig"), true},
 		{"regional original", []tldw.CaptionTrack{translated, automatic("en-US-orig")}, "ar", automatic("en-US-orig"), true},
+		{"generic original first", []tldw.CaptionTrack{automatic("en-US-orig"), automatic("en-orig")}, "", automatic("en-orig"), true},
+		{"preferred region", []tldw.CaptionTrack{manual("en-IN"), manual("en-GB"), manual("en-US")}, "", manual("en-US"), true},
+		{"stable language tie", []tldw.CaptionTrack{manual("fr"), manual("de")}, "", manual("de"), true},
 		{"other regional original", []tldw.CaptionTrack{translated, automatic("en-IN-orig")}, "hi", automatic("en-IN-orig"), true},
 		{"original before manual", []tldw.CaptionTrack{manual("en-US"), automatic("en-orig")}, "en", automatic("en-orig"), true},
 		{"manual regional only", []tldw.CaptionTrack{manual("en-US")}, "en", manual("en-US"), true},
