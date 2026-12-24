@@ -34,6 +34,29 @@ func TestNewEngineRejectsInvalidDependenciesAndConfig(t *testing.T) {
 	}
 }
 
+func TestVideoLibraryWithoutAudioBackends(t *testing.T) {
+	ref, err := tldw.ParseVideoRef(testVideoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	video := &videoStub{metadata: &tldw.VideoMetadata{Channel: "Example"}}
+	library, err := tldw.NewVideoLibrary(tldw.Config{}, tldw.Dependencies{Video: video, Store: &memoryStore{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta, err := library.MetadataFor(t.Context(), ref); err != nil || meta.Channel != "Example" {
+		t.Fatalf("metadata = %v, %v", meta, err)
+	}
+	if _, err := library.Transcript(t.Context(), ref, tldw.CaptionsOnly); !errors.Is(err, tldw.ErrCaptionsUnavailable) {
+		t.Fatalf("expected missing captions: %v", err)
+	}
+	for _, request := range []tldw.TranscriptRequest{tldw.PaidOnly, tldw.HexOnly, tldw.CaptionsThenPaid} {
+		if _, err := library.Transcript(t.Context(), ref, request); err == nil || video.audioCalls != 0 {
+			t.Fatalf("request %v: audio downloads = %d, error = %v", request, video.audioCalls, err)
+		}
+	}
+}
+
 func TestEngineAppliesTranscriptionTimeout(t *testing.T) {
 	video := &videoStub{audioPath: "audio.mp3"}
 	ai := &aiStub{transcription: "transcript"}

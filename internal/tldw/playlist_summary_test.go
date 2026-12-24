@@ -93,7 +93,7 @@ func TestPlaylistReductionAndRequestLimit(t *testing.T) {
 			return "final summary", nil
 		}
 	}}
-	app := &Engine{ai: ai, promptManager: playlistTemplate(func(s string) string { return s })}
+	app := &Engine{VideoLibrary: &VideoLibrary{ai: ai}, promptManager: playlistTemplate(func(s string) string { return s })}
 	req := PlaylistTranscripts(CaptionsOnly)
 	for _, tc := range []struct{ limit, calls int }{{1, 0}, {2, 0}, {4, 2}, {5, 5}} {
 		ai.calls = nil
@@ -141,7 +141,7 @@ func TestPlaylistStopsBeforeFurtherCalls(t *testing.T) {
 					return source, nil
 				}
 			}}
-			app := &Engine{ai: ai, promptManager: playlistTemplate(func(s string) string {
+			app := &Engine{VideoLibrary: &VideoLibrary{ai: ai}, promptManager: playlistTemplate(func(s string) string {
 				if scenario == "oversized template" {
 					return source + s
 				}

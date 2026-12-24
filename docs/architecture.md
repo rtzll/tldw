@@ -58,13 +58,14 @@ logging. [cmd/build.go](../cmd/build.go) supplies the concrete implementations.
 ## Primary workflow
 
 1. A CLI command or MCP tool parses input into a validated `tldw.ContentRef`.
-2. The transport calls `tldw.Engine`.
-3. The engine checks the store through its persistence interface.
+2. The transport calls `tldw.VideoLibrary` for metadata and transcripts.
+   `tldw.Engine` adds prompts and summaries on top of that library.
+3. The library checks the store through its persistence interface.
 4. On a miss, the engine asks yt-dlp for metadata, captions, or audio.
 5. Audio transcription uses the chosen Hex or OpenAI adapter. Summaries go through OpenAI.
-6. The engine returns domain output; CLI or MCP performs presentation.
+6. CLI or MCP formats the result for its caller.
 
-The CLI, summaries, playlists, and MCP tools all call `Engine.Transcript`.
+The CLI, summaries, playlists, and MCP tools all call `VideoLibrary.Transcript`.
 The caller chooses one acquisition intent. Both timestamped intents can only
 fetch captions. A playlist that prompts for paid transcription starts each
 item with free captions and applies approval to that item alone.

@@ -16,7 +16,7 @@ type PromptBuilder interface {
 	CreatePrompt(transcript string, metadata *VideoMetadata) (string, error)
 }
 
-// Dependencies contains the collaborators required by every Engine instance.
+// Dependencies supplies video access and storage. Summaries also require AI and Prompts.
 type Dependencies struct {
 	Video     VideoAdapter
 	Store     VideoStore
@@ -27,13 +27,18 @@ type Dependencies struct {
 	HoldAudio func(context.Context, string) (io.Closer, error)
 }
 
-// Engine is the application's deep module and owns workflow policy.
+// Engine adds summaries to the shared video library.
 type Engine struct {
+	*VideoLibrary
+	promptManager PromptBuilder
+}
+
+// VideoLibrary handles metadata and transcripts. Audio backends are optional.
+type VideoLibrary struct {
 	video          VideoAdapter
 	store          VideoStore
 	ai             AIAdapter
 	hex            AudioTranscriber
-	promptManager  PromptBuilder
 	config         Config
 	log            LogSink
 	metadataCache  metadataLRU
@@ -45,19 +50,28 @@ type Engine struct {
 	holdAudio      func(context.Context, string) (io.Closer, error)
 }
 
-// NewEngine initializes a fully usable application module.
+// NewEngine initializes a library with summary support.
 func NewEngine(config Config, dependencies Dependencies) (*Engine, error) {
-	if dependencies.Video == nil {
-		return nil, fmt.Errorf("video adapter is required")
-	}
-	if dependencies.Store == nil {
-		return nil, fmt.Errorf("video store is required")
-	}
 	if dependencies.AI == nil {
 		return nil, fmt.Errorf("AI adapter is required")
 	}
 	if dependencies.Prompts == nil {
 		return nil, fmt.Errorf("prompt builder is required")
+	}
+	library, err := NewVideoLibrary(config, dependencies)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{VideoLibrary: library, promptManager: dependencies.Prompts}, nil
+}
+
+// NewVideoLibrary needs only a video adapter and a store for metadata and captions.
+func NewVideoLibrary(config Config, dependencies Dependencies) (*VideoLibrary, error) {
+	if dependencies.Video == nil {
+		return nil, fmt.Errorf("video adapter is required")
+	}
+	if dependencies.Store == nil {
+		return nil, fmt.Errorf("video store is required")
 	}
 	if config.TranscriptionTimeout < 0 {
 		return nil, fmt.Errorf("transcription timeout must not be negative")
@@ -66,15 +80,14 @@ func NewEngine(config Config, dependencies Dependencies) (*Engine, error) {
 	if log == nil {
 		log = DiscardLog{}
 	}
-	app := &Engine{
-		video:         dependencies.Video,
-		store:         dependencies.Store,
-		ai:            dependencies.AI,
-		hex:           dependencies.Hex,
-		promptManager: dependencies.Prompts,
-		config:        config,
-		log:           log,
-		holdAudio:     dependencies.HoldAudio,
+	app := &VideoLibrary{
+		video:     dependencies.Video,
+		store:     dependencies.Store,
+		ai:        dependencies.AI,
+		hex:       dependencies.Hex,
+		config:    config,
+		log:       log,
+		holdAudio: dependencies.HoldAudio,
 	}
 	if app.HexEnabled() {
 		app.hexDownloads = make(chan struct{}, 2)
@@ -83,7 +96,7 @@ func NewEngine(config Config, dependencies Dependencies) (*Engine, error) {
 	return app, nil
 }
 
-func (app *Engine) HexEnabled() bool { return app.hex != nil }
+func (app *VideoLibrary) HexEnabled() bool { return app.hex != nil }
 
 const negativeMetadataTTL = 15 * time.Minute
 
@@ -98,7 +111,7 @@ func metadataNeedsRefresh(metadata *VideoMetadata, recheckAbsence bool, now time
 }
 
 // MetadataFor resolves metadata for an already validated video reference.
-func (app *Engine) MetadataFor(ctx context.Context, ref ContentRef) (*VideoMetadata, error) {
+func (app *VideoLibrary) MetadataFor(ctx context.Context, ref ContentRef) (*VideoMetadata, error) {
 	if !validVideoRef(ref) {
 		return nil, fmt.Errorf("metadata requires a valid video reference")
 	}
@@ -143,7 +156,7 @@ func (app *Engine) buildPlaylistTranscript(playlistTitle string, videos []VideoT
 }
 
 // RefreshMetadata bypasses both metadata caches for an explicit fresh lookup.
-func (app *Engine) RefreshMetadata(ctx context.Context, ref ContentRef) (*VideoMetadata, error) {
+func (app *VideoLibrary) RefreshMetadata(ctx context.Context, ref ContentRef) (*VideoMetadata, error) {
 	if !validVideoRef(ref) {
 		return nil, fmt.Errorf("metadata requires a valid video reference")
 	}

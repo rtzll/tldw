@@ -10,7 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-func (app *Engine) transcribeHexVideo(ctx context.Context, ref ContentRef) (*Transcript, error) {
+func (app *VideoLibrary) transcribeHexVideo(ctx context.Context, ref ContentRef) (*Transcript, error) {
 	if !app.HexEnabled() {
 		return nil, fmt.Errorf("transcription backend Hex is disabled")
 	}

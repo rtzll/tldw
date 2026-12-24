@@ -139,7 +139,7 @@ type PlaylistSummaryResult struct {
 
 // Transcript acquires a canonical transcript through one workflow shared by
 // CLI, MCP, summaries, and playlists.
-func (app *Engine) Transcript(ctx context.Context, ref ContentRef, request TranscriptRequest) (result *Transcript, err error) {
+func (app *VideoLibrary) Transcript(ctx context.Context, ref ContentRef, request TranscriptRequest) (result *Transcript, err error) {
 	if request == CaptionsThenHex {
 		transcript, err := app.Transcript(ctx, ref, CaptionsOrCachedHex)
 		if CanOfferPaidTranscription(err) {
@@ -180,7 +180,7 @@ func (app *Engine) Transcript(ctx context.Context, ref ContentRef, request Trans
 }
 
 // Both locks are held before checking the cache. A previous owner may have filled it.
-func (app *Engine) loadOrAcquireTranscript(ctx context.Context, ref ContentRef, request TranscriptRequest) (*Transcript, error) {
+func (app *VideoLibrary) loadOrAcquireTranscript(ctx context.Context, ref ContentRef, request TranscriptRequest) (*Transcript, error) {
 	cached, err := app.cachedTranscript(ctx, ref.CacheKey(), request)
 	if cached != nil || err != nil {
 		return cached, err
@@ -203,7 +203,7 @@ func (app *Engine) loadOrAcquireTranscript(ctx context.Context, ref ContentRef, 
 
 // A clean miss returns (nil, nil). A cache read failure must stop acquisition,
 // since repeating a previously paid transcription could incur another charge.
-func (app *Engine) cachedTranscript(ctx context.Context, key string, request TranscriptRequest) (*Transcript, error) {
+func (app *VideoLibrary) cachedTranscript(ctx context.Context, key string, request TranscriptRequest) (*Transcript, error) {
 	span := trace.SpanFromContext(ctx)
 	for _, source := range request.cacheSources() {
 		transcript, err := app.store.LoadTranscript(key, source)
@@ -223,7 +223,7 @@ func (app *Engine) cachedTranscript(ctx context.Context, key string, request Tra
 	return nil, nil
 }
 
-func (app *Engine) acquireCaptions(ctx context.Context, ref ContentRef, request TranscriptRequest) (*Transcript, error) {
+func (app *VideoLibrary) acquireCaptions(ctx context.Context, ref ContentRef, request TranscriptRequest) (*Transcript, error) {
 	if !ref.IsX() {
 		ctx = withYouTubeReadBudget(ctx)
 	}
@@ -296,11 +296,11 @@ func validateTranscriptRequest(request TranscriptRequest) error {
 	return nil
 }
 
-func (app *Engine) resolveMetadata(ctx context.Context, ref ContentRef) (*VideoMetadata, error) {
+func (app *VideoLibrary) resolveMetadata(ctx context.Context, ref ContentRef) (*VideoMetadata, error) {
 	return app.resolveMetadataWithPolicy(ctx, ref, false)
 }
 
-func (app *Engine) resolveMetadataWithPolicy(ctx context.Context, ref ContentRef, refreshNegative bool) (*VideoMetadata, error) {
+func (app *VideoLibrary) resolveMetadataWithPolicy(ctx context.Context, ref ContentRef, refreshNegative bool) (*VideoMetadata, error) {
 	return withVideoWork(ctx, &app.metadataWork, ref.CacheKey(), func() (*VideoMetadata, error) {
 		if cached, ok := app.metadataCache.get(ref.CacheKey()); ok {
 			trace.SpanFromContext(ctx).AddEvent("metadata.memory_hit")
@@ -325,7 +325,7 @@ func (app *Engine) resolveMetadataWithPolicy(ctx context.Context, ref ContentRef
 	})
 }
 
-func (app *Engine) fetchMetadata(ctx context.Context, ref ContentRef) (*VideoMetadata, error) {
+func (app *VideoLibrary) fetchMetadata(ctx context.Context, ref ContentRef) (*VideoMetadata, error) {
 	trace.SpanFromContext(ctx).AddEvent("metadata.fetch")
 	metadata, err := app.video.FetchMetadata(ctx, ref)
 	if err != nil {
@@ -344,7 +344,7 @@ func (app *Engine) fetchMetadata(ctx context.Context, ref ContentRef) (*VideoMet
 	return metadata, nil
 }
 
-func (app *Engine) useOrRefreshMetadata(ctx context.Context, ref ContentRef, cached *VideoMetadata, refreshNegative bool) (*VideoMetadata, error) {
+func (app *VideoLibrary) useOrRefreshMetadata(ctx context.Context, ref ContentRef, cached *VideoMetadata, refreshNegative bool) (*VideoMetadata, error) {
 	if !metadataNeedsRefresh(cached, refreshNegative, time.Now()) {
 		return cached, nil
 	}
@@ -362,7 +362,7 @@ func (app *Engine) useOrRefreshMetadata(ctx context.Context, ref ContentRef, cac
 
 // Protect the download through the last read by the transcriber, including
 // any time spent waiting for a Hex inference slot.
-func (app *Engine) retainAudio(ctx context.Context, ref ContentRef) (func(), error) {
+func (app *VideoLibrary) retainAudio(ctx context.Context, ref ContentRef) (func(), error) {
 	if app.holdAudio == nil {
 		return func() {}, nil
 	}
@@ -377,11 +377,14 @@ func (app *Engine) retainAudio(ctx context.Context, ref ContentRef) (func(), err
 	}, nil
 }
 
-func (app *Engine) transcribeVideo(ctx context.Context, ref ContentRef) (*Transcript, error) {
+func (app *VideoLibrary) transcribeVideo(ctx context.Context, ref ContentRef) (*Transcript, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	// Only a cache miss that actually requires paid work needs credentials.
+	if app.ai == nil {
+		return nil, fmt.Errorf("paid transcription is disabled")
+	}
 	if err := app.ai.CheckTranscription(); err != nil {
 		return nil, err
 	}
@@ -404,7 +407,7 @@ func (app *Engine) transcribeVideo(ctx context.Context, ref ContentRef) (*Transc
 	return app.saveAcquiredTranscript(ctx, ref, transcript), nil
 }
 
-func (app *Engine) transcribeAudio(ctx context.Context, audioFile string) (*Transcript, error) {
+func (app *VideoLibrary) transcribeAudio(ctx context.Context, audioFile string) (*Transcript, error) {
 	if app.config.TranscriptionTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, app.config.TranscriptionTimeout)
@@ -417,7 +420,7 @@ func (app *Engine) transcribeAudio(ctx context.Context, audioFile string) (*Tran
 	return NewPaidTranscript("", text)
 }
 
-func (app *Engine) saveAcquiredTranscript(ctx context.Context, ref ContentRef, transcript *Transcript) *Transcript {
+func (app *VideoLibrary) saveAcquiredTranscript(ctx context.Context, ref ContentRef, transcript *Transcript) *Transcript {
 	result := *transcript
 	result.VideoID = ref.CacheKey()
 	_, span := telemetry.Start(ctx, "transcript.persist", trace.WithAttributes(attribute.String("tldw.transcript.source", string(result.Source()))))
