@@ -47,7 +47,7 @@ func TestParallelHTTPToolCallsKeepIndependentTraces(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	p := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	app := &overlappingCalls{release: make(chan struct{})}
-	endpoint := startCompatibilityHTTPServer(t, NewMCPServer(app, "test-build", nil, p.Tracer("test")))
+	endpoint, stop := startCompatibilityHTTPServer(t, NewMCPServer(app, "test-build", nil, p.Tracer("test")))
 	videoIDs := []string{"dQw4w9WgXcQ", "H15B1j0SAmI", "tAP1eZYEuKA"}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -68,6 +68,9 @@ func TestParallelHTTPToolCallsKeepIndependentTraces(t *testing.T) {
 		})
 	}
 	group.Wait()
+	// SSE can deliver the result before traceHTTP ends the enclosing POST
+	// span. Drain the handlers before taking a snapshot of completed spans.
+	stop()
 	toolIDs := map[string]string{}
 	roots := map[string]bool{}
 	for _, s := range recorder.Ended() {
@@ -108,7 +111,7 @@ func TestHTTPAndToolTraceParents(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			p := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-			endpoint := startCompatibilityHTTPServer(t, NewMCPServer(&applicationStub{transcriptErr: context.DeadlineExceeded}, "test-build", nil, p.Tracer("test")))
+			endpoint, stop := startCompatibilityHTTPServer(t, NewMCPServer(&applicationStub{transcriptErr: context.DeadlineExceeded}, "test-build", nil, p.Tracer("test")))
 			params := map[string]any{"name": "get_youtube_transcript", "arguments": map[string]any{"url": "dQw4w9WgXcQ"}}
 			if tc.meta != "" {
 				params["_meta"] = map[string]any{"traceparent": tc.meta}
@@ -117,6 +120,7 @@ func TestHTTPAndToolTraceParents(t *testing.T) {
 			headers.Set("traceparent", "00-"+headerTrace+"-"+remoteParent+"-01")
 			var result mcp.CallToolResult
 			requestCompatibilityMCP(t, endpoint+"/mcp", "2026-07-28", "tools/call", params, &result, headers)
+			stop()
 			if !result.IsError || !strings.Contains(textContent(t, &result), "trace_id="+tc.want) {
 				t.Fatalf("unexpected tool result: %+v", result)
 			}

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,7 +33,8 @@ func TestMCPHTTPProtocolCompatibility(t *testing.T) {
 					app := &applicationStub{metadata: &tldw.VideoMetadata{
 						Title: "HTTP compatibility", Channel: "Test channel", Duration: 42,
 					}}
-					endpoint := startCompatibilityHTTPServer(t, NewMCPServer(app, "test-build", nil, nil)) + path
+					base, _ := startCompatibilityHTTPServer(t, NewMCPServer(app, "test-build", nil, nil))
+					endpoint := base + path
 					if version == "2026-07-28" {
 						var discovery mcp.DiscoverResult
 						requestCompatibilityMCP(t, endpoint, version, "server/discover", nil, &discovery)
@@ -88,7 +90,7 @@ func TestMCPHTTPProtocolCompatibility(t *testing.T) {
 
 func TestMCPHTTPBodyLimit(t *testing.T) {
 	t.Parallel()
-	endpoint := startCompatibilityHTTPServer(t, NewMCPServer(&applicationStub{}, "test", nil, nil))
+	endpoint, _ := startCompatibilityHTTPServer(t, NewMCPServer(&applicationStub{}, "test", nil, nil))
 	for _, path := range []string{"/", "/mcp"} {
 		body := strings.NewReader(strings.Repeat(" ", maxHTTPBodyBytes+1))
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+path, body)
@@ -149,7 +151,7 @@ func TestMCPHTTPRejectsExcessRequestsAndReleasesSlots(t *testing.T) {
 	}
 }
 
-func startCompatibilityHTTPServer(t *testing.T, server *MCPServer) string {
+func startCompatibilityHTTPServer(t *testing.T, server *MCPServer) (string, func()) {
 	t.Helper()
 	port := unusedTCPPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -157,23 +159,24 @@ func startCompatibilityHTTPServer(t *testing.T, server *MCPServer) string {
 	go func() {
 		errCh <- server.Start(ctx, "http", "127.0.0.1", port)
 	}()
-	t.Cleanup(func() {
+	stop := sync.OnceFunc(func() {
 		cancel()
 		if err := <-errCh; err != nil && !errors.Is(err, context.Canceled) {
 			t.Errorf("HTTP server returned error: %v", err)
 		}
 	})
+	t.Cleanup(stop)
 	address := fmt.Sprintf("127.0.0.1:%d", port)
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
 		conn, err := net.DialTimeout("tcp", address, 100*time.Millisecond)
 		if err == nil {
 			_ = conn.Close()
-			return "http://" + address
+			return "http://" + address, stop
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("HTTP server did not become reachable")
-	return ""
+	return "", stop
 }
 
 func requestCompatibilityMCP(t *testing.T, endpoint, version, method string, params map[string]any, result any, headers ...http.Header) {
@@ -286,7 +289,8 @@ func (a *cancellationApp) Transcript(context.Context, tldw.ContentRef, tldw.Tran
 func TestHTTPDisconnectCancelsTool(t *testing.T) {
 	t.Parallel()
 	app := &cancellationApp{started: make(chan struct{}), canceled: make(chan struct{})}
-	endpoint := startCompatibilityHTTPServer(t, NewMCPServer(app, "test-build", nil, nil)) + "/mcp"
+	base, _ := startCompatibilityHTTPServer(t, NewMCPServer(app, "test-build", nil, nil))
+	endpoint := base + "/mcp"
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_youtube_metadata","arguments":{"url":"https://youtu.be/dQw4w9WgXcQ"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
