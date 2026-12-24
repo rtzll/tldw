@@ -216,7 +216,3 @@ func plural(count int, singular, plural string) string {
 	}
 	return plural
 }
-
-func init() {
-	rootCmd.AddCommand(newStatsCommand(cachedStats, time.Now))
-}

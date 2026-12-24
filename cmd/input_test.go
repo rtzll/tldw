@@ -6,7 +6,7 @@ import (
 )
 
 func TestCommandSuggestionRecognizesCommandTypos(t *testing.T) {
-	commands := rootCmd.Commands()
+	commands := newRootCommand().Commands()
 	suggestion, ok := commandSuggestion("transcrib", commands)
 	if !ok || suggestion != "did you mean: transcribe" {
 		t.Fatalf("commandSuggestion(transcrib) = %q, %v", suggestion, ok)
@@ -23,7 +23,7 @@ func TestCommandSuggestionRecognizesCommandTypos(t *testing.T) {
 }
 
 func TestSummaryReferencePrecedesTypoSuggestions(t *testing.T) {
-	commands := rootCmd.Commands()
+	commands := newRootCommand().Commands()
 	for _, input := range []string{"abcpDE12345", "PLcp12345678901234", "https://youtu.be/abcpDE12345"} {
 		if _, err := parseSummaryReference(input, commands); err != nil {
 			t.Errorf("rejected valid reference %q: %v", input, err)

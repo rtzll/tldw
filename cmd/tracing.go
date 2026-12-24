@@ -70,7 +70,8 @@ func (w *traceLogWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func executeCLI(ctx context.Context) (*cobra.Command, error) {
+func executeCLI(ctx context.Context, args []string) (*cobra.Command, error) {
+	rootCmd := newRootCommand(args...)
 	run := func(ctx context.Context) (*cobra.Command, error) {
 		cmd, err := rootCmd.ExecuteContextC(ctx)
 		if cause := context.Cause(ctx); cause != nil {
@@ -84,8 +85,8 @@ func executeCLI(ctx context.Context) (*cobra.Command, error) {
 	}
 
 	// A long-lived server owns its provider and starts a separate trace per call.
-	selected, _, _ := rootCmd.Find(os.Args[1:])
-	if selected == mcpCmd {
+	selected, _, _ := rootCmd.Find(args)
+	if selected != nil && selected.Name() == "mcp" {
 		return run(ctx)
 	}
 	if selected == nil {

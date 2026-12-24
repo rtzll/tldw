@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"syscall"
 
 	"github.com/rtzll/tldw/internal/tldw"
@@ -31,12 +30,12 @@ func arguments(validate cobra.PositionalArgs) cobra.PositionalArgs {
 
 // A bad option can stop pflag before a later --json. Reuse the same flag
 // grammar to recover only the requested error format, without executing anything.
-func flagError(cmd *cobra.Command, err error) error {
+func flagError(cmd *cobra.Command, args []string, err error) error {
 	if format := cmd.Flags().Lookup("json"); format != nil {
 		flags := pflag.NewFlagSet(cmd.Name(), pflag.ContinueOnError)
 		flags.AddFlagSet(cmd.Flags())
 		flags.ParseErrorsAllowlist.UnknownFlagsHandling = pflag.IgnoreUnknownFlag
-		_ = flags.ParseAll(os.Args[1:], func(flag *pflag.Flag, value string) error {
+		_ = flags.ParseAll(args, func(flag *pflag.Flag, value string) error {
 			if flag == format {
 				return format.Value.Set(value)
 			}

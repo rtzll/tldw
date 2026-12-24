@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -13,11 +14,15 @@ import (
 	"github.com/rtzll/tldw/internal/tldw"
 )
 
-// rootCmd represents the base command when called without any subcommands
-var rootCmd = &cobra.Command{
-	Use:   "tldw <video-or-playlist-id-or-url>",
-	Short: "Too Long; Didn't Watch - YouTube and X video summarizer",
-	Long: `tldw (Too Long; Didn't Watch) summarizes YouTube videos, YouTube playlists, and single-video X posts using AI.
+// Cobra stores parsed flags and context on the command tree. Build one per invocation.
+func newRootCommand(args ...string) *cobra.Command {
+	rootCmd := &cobra.Command{
+		Version:       buildVersion(),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Use:           "tldw <video-or-playlist-id-or-url>",
+		Short:         "Too Long; Didn't Watch - YouTube and X video summarizer",
+		Long: `tldw (Too Long; Didn't Watch) summarizes YouTube videos, YouTube playlists, and single-video X posts using AI.
 
 It uses existing captions first, with optional Hex and paid OpenAI transcription.
 
@@ -25,7 +30,7 @@ Summaries use GPT-6 Luna (gpt-6-luna) by default.
 
 Configuration can be provided via environment variables (e.g. OPENAI_API_KEY, TLDW_TLDR_MODEL, TLDW_PROMPT)
 or by editing the config file at $XDG_CONFIG_HOME/tldw/config.toml.`,
-	Example: `  # Summarize a YouTube video (default behavior)
+		Example: `  # Summarize a YouTube video (default behavior)
   tldw "https://www.youtube.com/watch?v=tAP1eZYEuKA"
   tldw tAP1eZYEuKA
 
@@ -47,14 +52,33 @@ or by editing the config file at $XDG_CONFIG_HOME/tldw/config.toml.`,
 
   # Run quietly without progress bars or extra output
   tldw "https://youtu.be/tAP1eZYEuKA" --quiet`,
-	Args: arguments(cobra.ExactArgs(1)),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		config, err := readMediaConfig(cmd)
-		if err != nil {
-			return err
-		}
-		return summarize(cmd, args[0], config)
-	},
+		Args: arguments(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			config, err := readMediaConfig(cmd)
+			if err != nil {
+				return err
+			}
+			return summarize(cmd, args[0], config)
+		},
+	}
+	rootCmd.SetArgs(args)
+	rootCmd.SetVersionTemplate("{{.Name}} {{.Version}}\n")
+	rootCmd.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return flagError(cmd, args, err)
+	})
+	addFallbackFlags(rootCmd)
+	addOpenAIFlags(rootCmd)
+	rootCmd.Flags().Int("playlist-token-budget", tldw.DefaultPlaylistTokenBudget, "Estimated input tokens per playlist summary request (2048–256000)")
+	rootCmd.Flags().Int("playlist-max-requests", tldw.DefaultPlaylistMaxRequests, "Maximum OpenAI summary calls per playlist (1–256; 1 disables splitting)")
+	rootCmd.PersistentFlags().Bool("non-interactive", false, "Disable interactive prompts")
+	rootCmd.PersistentFlags().BoolP("verbose", "v", false, "Enable verbose output for debugging")
+	rootCmd.PersistentFlags().BoolP("quiet", "q", false, "Suppress progress bars and non-essential output")
+	rootCmd.PersistentFlags().StringP("config", "c", "", "Config file (default is $XDG_CONFIG_HOME/tldw/config.toml)")
+	rootCmd.AddCommand(
+		newCacheCommand(), newCopyCommand(), newMCPCommand(), newMetadataCommand(),
+		newPathsCommand(), newStatsCommand(cachedStats, time.Now), newTranscribeCommand(), newVersionCommand(),
+	)
+	return rootCmd
 }
 
 func summarize(cmd *cobra.Command, input string, config *internal.Config) error {
@@ -127,24 +151,9 @@ func Execute() int {
 		case <-ctx.Done():
 		}
 	}()
-	cmd, err := executeCLI(ctx)
+	cmd, err := executeCLI(ctx, os.Args[1:])
 	if err != nil {
 		return reportFailure(cmd, err)
 	}
 	return 0
-}
-
-func init() {
-	rootCmd.SilenceUsage = true
-	rootCmd.SilenceErrors = true
-	rootCmd.SetFlagErrorFunc(flagError)
-	addFallbackFlags(rootCmd)
-	addOpenAIFlags(rootCmd)
-	rootCmd.Flags().Int("playlist-token-budget", tldw.DefaultPlaylistTokenBudget, "Estimated input tokens per playlist summary request (2048–256000)")
-	rootCmd.Flags().Int("playlist-max-requests", tldw.DefaultPlaylistMaxRequests, "Maximum OpenAI summary calls per playlist (1–256; 1 disables splitting)")
-	rootCmd.PersistentFlags().Bool("non-interactive", false, "Disable interactive prompts")
-	rootCmd.PersistentFlags().BoolP("verbose", "v", false, "Enable verbose output for debugging")
-	rootCmd.PersistentFlags().BoolP("quiet", "q", false, "Suppress progress bars and non-essential output")
-	rootCmd.PersistentFlags().StringP("config", "c", "", "Config file (default is $XDG_CONFIG_HOME/tldw/config.toml)")
-
 }

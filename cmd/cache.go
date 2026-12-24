@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func init() {
+func newCacheCommand() *cobra.Command {
 	cache := &cobra.Command{Use: "cache", Short: "Inspect local storage and prune cached audio"}
 	stats := &cobra.Command{
 		Use: "stats", Short: "Show file counts and sizes for cached audio, transcripts and metadata",
@@ -28,7 +28,7 @@ func init() {
 	prune.Flags().String("older-than", "30d", "Minimum age since modification (e.g. 48h or 30d)")
 	prune.Flags().Bool("apply", false, "Delete matching MP3s; preserve transcripts and metadata")
 	cache.AddCommand(stats, prune)
-	rootCmd.AddCommand(cache)
+	return cache
 }
 
 func runCacheStats(cmd *cobra.Command, _ []string) error {

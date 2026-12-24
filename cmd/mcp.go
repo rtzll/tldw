@@ -18,12 +18,12 @@ import (
 	mcpserver "github.com/rtzll/tldw/internal/mcp"
 )
 
-// mcpCmd represents the mcp command
-var mcpCmd = &cobra.Command{
-	Use:   "mcp",
-	Args:  arguments(cobra.NoArgs),
-	Short: "Run minimal MCP server for TL;DW",
-	Long: `Run a Model Context Protocol (MCP) server that exposes TL;DW functionality as tools.
+func newMCPCommand() *cobra.Command {
+	mcpCmd := &cobra.Command{
+		Use:   "mcp",
+		Args:  arguments(cobra.NoArgs),
+		Short: "Run minimal MCP server for TL;DW",
+		Long: `Run a Model Context Protocol (MCP) server that exposes TL;DW functionality as tools.
 
 The MCP server provides two video tools by default:
 - get_youtube_metadata: Extract video metadata as formatted text
@@ -35,7 +35,7 @@ in config.toml or pass --allow-paid-transcription. Requires an OpenAI API key.
 Transport options:
 - stdio (default): Standard MCP transport via stdin/stdout
 - http: HTTP transport on specified host and port (use --host and --port to configure)`,
-	Example: `  # Run MCP server with stdio transport (e.g. for Claude Desktop)
+		Example: `  # Run MCP server with stdio transport (e.g. for Claude Desktop)
   tldw mcp
 
   # Run MCP server with HTTP transport on localhost port 8765
@@ -43,79 +43,90 @@ Transport options:
 
   # Set up Claude Desktop integration
   tldw mcp setup-claude`,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		config, err := readConfig(cmd, internal.InitMCPConfig)
-		if err != nil {
-			return err
-		}
-		if err := applyTranscriptionBackendFlag(cmd, config); err != nil {
-			return err
-		}
-		if cmd.Flags().Changed("allow-paid-transcription") {
-			config.MCPAllowPaidTranscription, _ = cmd.Flags().GetBool("allow-paid-transcription")
-		}
-		// MCP uses stdio protocol, so disable all UI output including spinners
-		config.Verbose = false
-		config.Quiet = true
-
-		transport, _ := cmd.Flags().GetString("transport")
-		host, _ := cmd.Flags().GetString("host")
-		port, _ := cmd.Flags().GetInt("port")
-		if transport != "http" && transport != "stdio" {
-			return usageError{fmt.Errorf("invalid transport %q: use stdio or http", transport)}
-		}
-		if transport == "http" && (port < 0 || port > 65535) {
-			return usageError{fmt.Errorf("invalid port %d: use 0 through 65535", port)}
-		}
-		if host == "" {
-			host = "127.0.0.1"
-		}
-
-		var options []mcpserver.Option
-		if config.MCPAllowPaidTranscription {
-			if err := internal.ValidateOpenAIAPIKey(config.OpenAIAPIKey); err != nil {
-				return fmt.Errorf("enabling paid MCP transcription: %w", err)
-			}
-			options = append(options, mcpserver.WithPaidTranscription())
-		}
-
-		path := os.Getenv("TLDW_TRACE_LOG")
-		if path == "" && config.MCPLogEnabled {
-			path = filepath.Join(config.CacheDir, "mcp.log")
-		}
-		return withTracing(cmd.Context(), cmd.ErrOrStderr(), path, func(tracer trace.Tracer, output io.Writer) error {
-			app, err := newEngine(config, io.Discard)
-			if err != nil {
-				return fmt.Errorf("building application: %w", err)
-			}
-			logger := slog.New(slog.NewJSONHandler(output, nil)).With("service.version", version)
-			return mcpserver.NewMCPServer(app, version, logger, tracer, options...).Start(cmd.Context(), transport, host, port)
-		})
-	},
+		RunE: runMCP,
+	}
+	addTranscriptionBackendFlag(mcpCmd)
+	mcpCmd.Flags().Bool("allow-paid-transcription", false, "Expose the paid OpenAI transcription tool to MCP clients")
+	mcpCmd.Flags().String("transport", "stdio", "Transport protocol (stdio or http)")
+	mcpCmd.Flags().String("host", "127.0.0.1", "Host for HTTP transport (only used with --transport=http)")
+	mcpCmd.Flags().Int("port", 8765, "Port for HTTP transport (only used with --transport=http)")
+	mcpCmd.AddCommand(newSetupClaudeCommand())
+	return mcpCmd
 }
 
-// setupClaudeCmd represents the setup-claude subcommand
-var setupClaudeCmd = &cobra.Command{
-	Use:   "setup-claude",
-	Args:  arguments(cobra.NoArgs),
-	Short: "Configure Claude Desktop to use TL;DW MCP server",
-	Long: `Automatically configure Claude Desktop to use TL;DW as an MCP server.
+func runMCP(cmd *cobra.Command, _ []string) error {
+	config, err := readConfig(cmd, internal.InitMCPConfig)
+	if err != nil {
+		return err
+	}
+	if err := applyTranscriptionBackendFlag(cmd, config); err != nil {
+		return err
+	}
+	if cmd.Flags().Changed("allow-paid-transcription") {
+		config.MCPAllowPaidTranscription, _ = cmd.Flags().GetBool("allow-paid-transcription")
+	}
+	// MCP uses stdio protocol, so disable all UI output including spinners
+	config.Verbose = false
+	config.Quiet = true
+
+	transport, _ := cmd.Flags().GetString("transport")
+	host, _ := cmd.Flags().GetString("host")
+	port, _ := cmd.Flags().GetInt("port")
+	if transport != "http" && transport != "stdio" {
+		return usageError{fmt.Errorf("invalid transport %q: use stdio or http", transport)}
+	}
+	if transport == "http" && (port < 0 || port > 65535) {
+		return usageError{fmt.Errorf("invalid port %d: use 0 through 65535", port)}
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+
+	var options []mcpserver.Option
+	if config.MCPAllowPaidTranscription {
+		if err := internal.ValidateOpenAIAPIKey(config.OpenAIAPIKey); err != nil {
+			return fmt.Errorf("enabling paid MCP transcription: %w", err)
+		}
+		options = append(options, mcpserver.WithPaidTranscription())
+	}
+
+	path := os.Getenv("TLDW_TRACE_LOG")
+	if path == "" && config.MCPLogEnabled {
+		path = filepath.Join(config.CacheDir, "mcp.log")
+	}
+	return withTracing(cmd.Context(), cmd.ErrOrStderr(), path, func(tracer trace.Tracer, output io.Writer) error {
+		app, err := newEngine(config, io.Discard)
+		if err != nil {
+			return fmt.Errorf("building application: %w", err)
+		}
+		logger := slog.New(slog.NewJSONHandler(output, nil)).With("service.version", version)
+		return mcpserver.NewMCPServer(app, version, logger, tracer, options...).Start(cmd.Context(), transport, host, port)
+	})
+}
+
+func newSetupClaudeCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "setup-claude",
+		Args:  arguments(cobra.NoArgs),
+		Short: "Configure Claude Desktop to use TL;DW MCP server",
+		Long: `Automatically configure Claude Desktop to use TL;DW as an MCP server.
 
 This command will:
 - Detect Claude Desktop installation and config location
 - Add TL;DW MCP server configuration to claude_desktop_config.json
 - Preserve existing MCP server configurations
 - Set appropriate XDG environment variables for the current platform`,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := setupClaudeDesktop(); err != nil {
-			return err
-		}
-		quiet, _ := cmd.Flags().GetBool("quiet")
-		if !quiet {
-			cmd.PrintErrln("Configured the TL;DW MCP server. Restart Claude Desktop to use it.")
-		}
-		return nil
-	},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := setupClaudeDesktop(); err != nil {
+				return err
+			}
+			quiet, _ := cmd.Flags().GetBool("quiet")
+			if !quiet {
+				cmd.PrintErrln("Configured the TL;DW MCP server. Restart Claude Desktop to use it.")
+			}
+			return nil
+		},
+	}
 }
 
 type mcpServerConfig struct {
@@ -200,14 +211,4 @@ func getClaudeDesktopConfigPath() (string, error) {
 	}
 
 	return configPath, nil
-}
-
-func init() {
-	addTranscriptionBackendFlag(mcpCmd)
-	mcpCmd.Flags().Bool("allow-paid-transcription", false, "Expose the paid OpenAI transcription tool to MCP clients")
-	mcpCmd.Flags().String("transport", "stdio", "Transport protocol (stdio or http)")
-	mcpCmd.Flags().String("host", "127.0.0.1", "Host for HTTP transport (only used with --transport=http)")
-	mcpCmd.Flags().Int("port", 8765, "Port for HTTP transport (only used with --transport=http)")
-	mcpCmd.AddCommand(setupClaudeCmd)
-	rootCmd.AddCommand(mcpCmd)
 }

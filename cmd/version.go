@@ -13,17 +13,18 @@ var (
 	date    = ""
 )
 
-// versionCmd represents the version command
-var versionCmd = &cobra.Command{
-	Use:   "version",
-	Args:  arguments(cobra.NoArgs),
-	Short: "Print the version number",
-	Example: `  # Show version information
+func newVersionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Args:  arguments(cobra.NoArgs),
+		Short: "Print the version number",
+		Example: `  # Show version information
   tldw version`,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		_, err := fmt.Fprintln(cmd.OutOrStdout(), cmd.Root().Name(), cmd.Root().Version)
-		return err
-	},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), cmd.Root().Name(), cmd.Root().Version)
+			return err
+		},
+	}
 }
 
 func buildVersion() string {
@@ -42,10 +43,4 @@ func buildVersion() string {
 		v += " (" + strings.Join(details, ", ") + ")"
 	}
 	return v
-}
-
-func init() {
-	rootCmd.Version = buildVersion()
-	rootCmd.SetVersionTemplate("{{.Name}} {{.Version}}\n")
-	rootCmd.AddCommand(versionCmd)
 }
