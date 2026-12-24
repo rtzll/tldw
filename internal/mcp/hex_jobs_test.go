@@ -178,6 +178,12 @@ func TestMCPHexQueuesVideosWithIndependentStages(t *testing.T) {
 	if out := structuredContent[mcpCaptionOutput](t, result); out.Reason != "timestamps_unavailable" {
 		t.Fatalf("timestamped result = %+v", out)
 	}
+	result, err = client.CallTool(ctx, &mcp.CallToolParams{
+		Name: "get_youtube_transcript", Arguments: map[string]any{"url": first, "start_time": 0},
+	})
+	if err != nil || !result.IsError || structuredContent[mcpCaptionOutput](t, result).Reason != "timestamps_unavailable" {
+		t.Fatalf("range must bypass pending Hex job: %+v, %v", result, err)
+	}
 
 	close(video.releaseDownload)
 	for i := 4; i <= maxActiveHexJobs; i++ {

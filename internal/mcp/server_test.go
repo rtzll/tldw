@@ -73,11 +73,12 @@ func TestMCPToolsDeclareSchemasAndAnnotations(t *testing.T) {
 				"duration_seconds",
 				"description",
 				"has_captions",
+				"chapters",
 			},
 			readOnly: true,
 		},
 		"get_youtube_transcript": {
-			inputFields:   []string{"url", "include_timestamps", "include_metadata"},
+			inputFields:   []string{"url", "include_timestamps", "include_metadata", "start_time", "end_time"},
 			requiredInput: []string{"url"},
 			outputFields: []string{
 				"url",
@@ -85,6 +86,8 @@ func TestMCPToolsDeclareSchemasAndAnnotations(t *testing.T) {
 				"source",
 				"include_timestamps",
 				"metadata",
+				"start_time",
+				"end_time",
 			},
 			readOnly: true,
 		},
@@ -130,8 +133,13 @@ func TestMCPToolsDeclareSchemasAndAnnotations(t *testing.T) {
 				t.Errorf("%s input schema does not require %q", name, field)
 			}
 		}
-		if schemaRequired(inputSchema, "include_timestamps") {
-			t.Errorf("%s input schema requires include_timestamps, want optional", name)
+		for _, field := range []string{"include_timestamps", "include_metadata", "start_time", "end_time"} {
+			if schemaRequired(inputSchema, field) {
+				t.Errorf("%s input schema requires %s, want optional", name, field)
+			}
+		}
+		if name != "get_youtube_transcript" && (inputProperties["start_time"] != nil || inputProperties["end_time"] != nil) {
+			t.Errorf("%s should not accept a transcript range", name)
 		}
 
 		outputSchema := schemaMap(t, tool.OutputSchema)
@@ -169,7 +177,7 @@ func TestMCPGetMetadataReturnsTextAndStructuredContent(t *testing.T) {
 		Title: "Test Video", Description: "Test Description", Channel: "Test Channel",
 		Creators: []string{"Test Channel", "Guest Creator"}, Duration: 42, Language: "en",
 		Categories: []string{"Education"}, Tags: []string{"go", "mcp"},
-		Chapters:    []tldw.VideoChapter{{StartTime: 0, EndTime: 10, Title: "Intro"}},
+		Chapters:    []tldw.VideoChapter{{StartTime: 0, EndTime: 10.5, Title: "Intro"}},
 		HasCaptions: true, CaptionLanguages: []string{"en"},
 	}
 
@@ -196,7 +204,7 @@ func TestMCPGetMetadataReturnsTextAndStructuredContent(t *testing.T) {
 		"Creators: Test Channel, Guest Creator",
 		"Duration: 42 seconds",
 		"Has Captions: true",
-		"Chapter (0–10): Intro",
+		"Chapter (0–10.5): Intro",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text content missing %q in:\n%s", want, text)
@@ -216,7 +224,7 @@ func TestMCPGetMetadataReturnsTextAndStructuredContent(t *testing.T) {
 	if len(output.CaptionLanguages) != 1 || output.CaptionLanguages[0] != "en" {
 		t.Errorf("structured caption_languages = %#v, want [en]", output.CaptionLanguages)
 	}
-	if len(output.Chapters) != 1 || output.Chapters[0].Title != "Intro" {
+	if len(output.Chapters) != 1 || output.Chapters[0].Title != "Intro" || output.Chapters[0].EndTime != 10.5 {
 		t.Errorf("structured chapters = %#v, want Intro chapter", output.Chapters)
 	}
 	if app.metadataCalls != 1 {

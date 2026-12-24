@@ -39,9 +39,9 @@ type MCPApplication interface {
 const (
 	mcpMethodCallTool = "tools/call"
 
-	mcpGetMetadataDescription       = "Get video details such as title, channel, duration, and caption availability for a YouTube video or single-video X post."
-	mcpGetTranscriptDescription     = "Get existing captions for a YouTube video or single-video X post (FREE). Call this tool directly for a transcript or summary. It checks caption availability automatically."
-	mcpHexTranscriptDescription     = "Get a transcript for a YouTube video or single-video X post. Call this first. Checks captions, then uses Hex on the tldw server when captions are unavailable and timestamps are omitted. If status is pending, call this tool again with the same URL after retry_after_seconds."
+	mcpGetMetadataDescription       = "Get title, channel, duration, caption availability and chapters for a YouTube video or single-video X post. For a specific topic, look for a relevant chapter and pass its start_time and end_time to get_youtube_transcript."
+	mcpGetTranscriptDescription     = "Get free captions for a YouTube video or single-video X post. Call directly for a full transcript, summary or known time range. Set include_metadata=true for video details in the same call. For a specific topic, use get_youtube_metadata to find chapter times first."
+	mcpHexTranscriptDescription     = mcpGetTranscriptDescription + " If captions are missing, Hex can transcribe the whole video when no range or timestamps are requested. For pending results, repeat the call after retry_after_seconds."
 	mcpPaidTranscriptionDescription = "Transcribe a YouTube video or single-video X post using OpenAI's gpt-transcribe model (PAID). Requires OPENAI_API_KEY. Use only when captions are unavailable and the user explicitly approves the cost."
 )
 
@@ -50,9 +50,22 @@ type mcpGetMetadataInput struct {
 }
 
 type mcpGetTranscriptInput struct {
-	URL               string `json:"url" jsonschema:"YouTube video URL or single-video X post URL"`
-	IncludeTimestamps bool   `json:"include_timestamps,omitempty" jsonschema:"When true, return transcript lines with timestamps if caption timing data is available."`
-	IncludeMetadata   bool   `json:"include_metadata,omitempty" jsonschema:"Include video details such as the title, channel, and chapters in the same call."`
+	URL               string   `json:"url" jsonschema:"YouTube video URL or single-video X post URL"`
+	StartTime         *float64 `json:"start_time,omitempty" jsonschema:"Inclusive start in seconds, at least zero. Omit to start at the beginning. Ranges require timed captions."`
+	EndTime           *float64 `json:"end_time,omitempty" jsonschema:"Exclusive end in seconds, greater than start_time. Omit to read through the end. Includes whole overlapping captions."`
+	IncludeTimestamps bool     `json:"include_timestamps,omitempty" jsonschema:"Prefix caption lines with their original video timestamps. Optional even for a time range."`
+	IncludeMetadata   bool     `json:"include_metadata,omitempty" jsonschema:"Include video details such as the title, channel, and chapters in the same call."`
+}
+
+func (input mcpGetTranscriptInput) hasRange() bool {
+	return input.StartTime != nil || input.EndTime != nil
+}
+
+func (input mcpGetTranscriptInput) output(ref tldw.ContentRef) mcpCaptionOutput {
+	return mcpCaptionOutput{
+		URL: ref.URL(), IncludeTimestamps: input.IncludeTimestamps,
+		StartTime: input.StartTime, EndTime: input.EndTime,
+	}
 }
 
 type mcpPaidTranscriptionInput struct {
@@ -97,6 +110,8 @@ type mcpTranscriptOutput struct {
 
 type mcpCaptionOutput struct {
 	mcpTranscriptOutput
+	StartTime         *float64           `json:"start_time,omitempty" jsonschema:"Requested inclusive start in seconds, when supplied"`
+	EndTime           *float64           `json:"end_time,omitempty" jsonschema:"Requested exclusive end in seconds, when supplied"`
 	Metadata          *mcpMetadataOutput `json:"metadata,omitempty" jsonschema:"Video details when requested and available"`
 	Status            string             `json:"status" jsonschema:"Transcript status (ready, pending, unavailable, or approval_required)"`
 	Backend           string             `json:"backend,omitempty" jsonschema:"Backend that transcribed or is transcribing the audio"`
@@ -326,7 +341,7 @@ func formatMetadata(metadata *tldw.VideoMetadata) (string, mcpMetadataOutput) {
 	}
 
 	for _, ch := range metadata.Chapters {
-		fmt.Fprintf(&buf, "Chapter (%.0f–%.0f): %s\n", ch.StartTime, ch.EndTime, ch.Title)
+		fmt.Fprintf(&buf, "Chapter (%g–%g): %s\n", ch.StartTime, ch.EndTime, ch.Title)
 	}
 
 	return buf.String(), output
@@ -342,10 +357,12 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 	span.SetAttributes(attribute.String("tldw.video.id", parsed.CacheKey()))
 	defer func() { recordTranscriptStatus(span, response) }()
 
-	format := tldw.TranscriptRenderFormatPlain
+	if err := tldw.ValidateTranscriptRange(input.StartTime, input.EndTime); err != nil {
+		return input.output(parsed).unavailable("invalid_time_range", err.Error())
+	}
+
 	request := tldw.CaptionsOnly
-	if input.IncludeTimestamps {
-		format = tldw.TranscriptRenderFormatTimestamps
+	if input.IncludeTimestamps || input.hasRange() {
 		request = tldw.TimestampedCaptions
 	} else if s.hexJobs != nil {
 		if job := s.hexJobs.lookup(parsed.CacheKey()); job != nil {
@@ -355,13 +372,11 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 	}
 	structured, err := s.engine.Transcript(ctx, parsed, request)
 	if err == nil {
-		return s.transcriptResult(ctx, parsed, input, format, structured)
+		return s.transcriptResult(ctx, parsed, input, structured)
 	}
 	if result, seconds := youtubeRetry(err); result != nil {
-		output := mcpCaptionOutput{
-			URL: parsed.URL(), IncludeTimestamps: input.IncludeTimestamps,
-			Status: "unavailable", Reason: "rate_limited", RetryAfterSeconds: seconds,
-		}
+		output := input.output(parsed)
+		output.Status, output.Reason, output.RetryAfterSeconds = "unavailable", "rate_limited", seconds
 		return mcpStructuredError(result, output), output, nil
 	}
 	if request == tldw.CaptionsOrCachedHex && tldw.CanOfferPaidTranscription(err) {
@@ -373,17 +388,27 @@ func (s *MCPServer) handleGetTranscript(ctx, lifetime context.Context, input mcp
 	return nil, zero, toolFailure("getting transcript", err)
 }
 
+func (output mcpCaptionOutput) unavailable(reason, message string) (*mcp.CallToolResult, mcpCaptionOutput, error) {
+	output.Status, output.Reason = "unavailable", reason
+	result := mcpTextResult(message)
+	result.IsError = true
+	return mcpStructuredError(result, output), output, nil
+}
+
 func (s *MCPServer) unavailableCaptions(ref tldw.ContentRef, input mcpGetTranscriptInput, err error) (*mcp.CallToolResult, mcpCaptionOutput, error) {
-	output := mcpCaptionOutput{URL: ref.URL(), IncludeTimestamps: input.IncludeTimestamps}
-	message := "Captions are unavailable for this video."
-	output.Status, output.Reason = "unavailable", "captions_unavailable"
-	if input.IncludeTimestamps {
-		output.Reason = "timestamps_unavailable"
-		message = "Timestamps are unavailable. Retry with include_timestamps omitted for a plain-text transcript."
-	} else if s.allowPaidTranscription && tldw.CanOfferPaidTranscription(err) {
-		output.Status, output.NextTool = "approval_required", "transcribe_video_paid"
-		message += " Offer transcribe_video_paid for a plain-text transcript (paid) and ask for confirmation first."
+	output := input.output(ref)
+	if input.hasRange() {
+		return output.unavailable("timestamps_unavailable", "Time ranges require timed captions. For a full plain-text transcript, omit start_time, end_time and include_timestamps.")
 	}
+	if input.IncludeTimestamps {
+		return output.unavailable("timestamps_unavailable", "Timestamps are unavailable. Retry with include_timestamps omitted for a plain-text transcript.")
+	}
+	message := "Captions are unavailable for this video."
+	if !s.allowPaidTranscription || !tldw.CanOfferPaidTranscription(err) {
+		return output.unavailable("captions_unavailable", message)
+	}
+	output.Status, output.Reason, output.NextTool = "approval_required", "captions_unavailable", "transcribe_video_paid"
+	message += " Offer transcribe_video_paid for a plain-text transcript (paid) and ask for confirmation first."
 	result := mcpTextResult(message)
 	result.IsError = true
 	return mcpStructuredError(result, output), output, nil
@@ -438,27 +463,31 @@ func (s *MCPServer) hexJobResult(ctx context.Context, ref tldw.ContentRef, input
 			output.Status, output.Reason = "unavailable", "hex_failed"
 			return mcpTextResult(toolFailure("Hex transcription", job.err).Error()), output, nil
 		}
-		return s.transcriptResult(ctx, ref, input, tldw.TranscriptRenderFormatPlain, job.transcript)
+		return s.transcriptResult(ctx, ref, input, job.transcript)
 	default:
 		output.Status, output.RetryAfterSeconds = "pending", hexRetryAfterSeconds
 		return mcpTextResult("Hex transcription is pending. Call get_youtube_transcript again with the same URL in 15 seconds."), output, nil
 	}
 }
 
-func (s *MCPServer) transcriptResult(ctx context.Context, parsed tldw.ContentRef, input mcpGetTranscriptInput, format tldw.TranscriptRenderFormat, structured *tldw.Transcript) (*mcp.CallToolResult, mcpCaptionOutput, error) {
-	var zero mcpCaptionOutput
-	transcript, err := structured.Render(format)
+func (s *MCPServer) transcriptResult(ctx context.Context, parsed tldw.ContentRef, input mcpGetTranscriptInput, structured *tldw.Transcript) (*mcp.CallToolResult, mcpCaptionOutput, error) {
+	format := tldw.TranscriptRenderFormatPlain
+	if input.IncludeTimestamps {
+		format = tldw.TranscriptRenderFormatTimestamps
+	}
+	output := input.output(parsed)
+	transcript, err := structured.RenderRange(format, input.StartTime, input.EndTime)
+	if errors.Is(err, tldw.ErrNoCaptionsInRange) {
+		return output.unavailable("no_captions_in_range", "No captions overlap this time range. Check the chapter times or try a wider range.")
+	}
+	if errors.Is(err, tldw.ErrTranscriptTimestampsUnavailable) {
+		return s.unavailableCaptions(parsed, input, err)
+	}
 	if err != nil {
-		return nil, zero, err
+		return nil, mcpCaptionOutput{}, err
 	}
 
-	output := mcpCaptionOutput{
-		URL:               parsed.URL(),
-		Transcript:        transcript,
-		Source:            string(structured.Source()),
-		IncludeTimestamps: input.IncludeTimestamps,
-		Status:            "ready",
-	}
+	output.Transcript, output.Source, output.Status = transcript, string(structured.Source()), "ready"
 	if structured.Source() == tldw.TranscriptSourceHex {
 		output.Backend = "hex"
 	}
@@ -467,7 +496,7 @@ func (s *MCPServer) transcriptResult(ctx context.Context, parsed tldw.ContentRef
 	if input.IncludeMetadata {
 		metadata, err := s.engine.MetadataFor(ctx, parsed)
 		if ctx.Err() != nil {
-			return nil, zero, ctx.Err()
+			return nil, mcpCaptionOutput{}, ctx.Err()
 		}
 		details := "Video details unavailable."
 		if err == nil && metadata != nil {
