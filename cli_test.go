@@ -99,6 +99,64 @@ func TestCLIErrors(t *testing.T) {
 	}
 }
 
+func TestLocalCommandsLeaveConfigDirectoryUntouched(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"paths"}, {"stats"}, {"cache", "stats"}, {"cache", "prune"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			cmd := cliCommand(t, dir, args...)
+			cmd.Env = append(cmd.Env, "TLDW_TRANSCRIPTION_BACKEND=unsupported", "TLDW_SUMMARY_TIMEOUT=-1s")
+			if out, diag, code := runCLI(t, cmd); code != 0 || out == "" || diag != "" {
+				t.Fatalf("exit %d: stdout=%q stderr=%q", code, out, diag)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "config")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected config directory: %v", err)
+			}
+			// A regular file in place of the config directory prevents writes even as root.
+			if err := os.WriteFile(filepath.Join(dir, "config"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "custom.toml"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			cmd = cliCommand(t, dir, append(args, "--config", "custom.toml")...)
+			if out, diag, code := runCLI(t, cmd); code != 0 || out == "" || diag != "" {
+				t.Fatalf("blocked config directory: exit %d: stdout=%q stderr=%q", code, out, diag)
+			}
+		})
+	}
+}
+
+func TestSummaryInstallsMissingDefaultsAndPreservesEdits(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	run := func() {
+		t.Helper()
+		cmd := cliCommand(t, dir, "abcpDE12345")
+		cmd.Env = append(cmd.Env, "OPENAI_API_KEY=")
+		if out, diag, code := runCLI(t, cmd); code != 1 || out != "" || !strings.Contains(diag, "API key is required") {
+			t.Fatalf("exit %d: stdout=%q stderr=%q", code, out, diag)
+		}
+	}
+	run()
+	configDir := filepath.Join(dir, "config", "tldw")
+	for _, name := range []string{"config.toml", "prompt.txt"} {
+		data, err := os.ReadFile(filepath.Join(configDir, name))
+		if err != nil || len(data) == 0 {
+			t.Fatalf("missing default %s: %v", name, err)
+		}
+	}
+	prompt := filepath.Join(configDir, "prompt.txt")
+	if err := os.WriteFile(prompt, []byte("Custom: {{.Transcript}}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if data, err := os.ReadFile(prompt); err != nil || string(data) != "Custom: {{.Transcript}}" {
+		t.Fatalf("custom prompt changed: %q, %v", data, err)
+	}
+}
+
 func TestCLICacheCommands(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -198,6 +256,11 @@ func TestMCPPaidTranscriptionOptIn(t *testing.T) {
 			}
 			if advertised != tc.enabled {
 				t.Fatalf("paid tool advertised=%v, want %v", advertised, tc.enabled)
+			}
+			if tc.configPath == "" {
+				if _, err := os.Stat(filepath.Join(dir, "config")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("MCP created default files: %v", err)
+				}
 			}
 			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{
 				Name: "get_youtube_transcript", Arguments: map[string]any{"url": id},

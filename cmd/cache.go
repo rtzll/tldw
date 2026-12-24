@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rtzll/tldw/internal"
 	"github.com/rtzll/tldw/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -15,13 +16,13 @@ func init() {
 	cache := &cobra.Command{Use: "cache", Short: "Inspect local storage and prune cached audio"}
 	stats := &cobra.Command{
 		Use: "stats", Short: "Show file counts and sizes for cached audio, transcripts and metadata",
-		Args: arguments(cobra.NoArgs), PreRunE: loadConfig, RunE: runCacheStats,
+		Args: arguments(cobra.NoArgs), RunE: runCacheStats,
 	}
 	prune := &cobra.Command{
 		Use: "prune", Short: "Preview old audio downloads or delete them with --apply",
 		Example: `  tldw cache prune
   tldw cache prune --older-than 7d --apply`,
-		Args: arguments(cobra.NoArgs), PreRunE: loadConfig, RunE: runCachePrune,
+		Args: arguments(cobra.NoArgs), RunE: runCachePrune,
 	}
 	cache.PersistentFlags().Bool("json", false, "Output results as JSON")
 	prune.Flags().String("older-than", "30d", "Minimum age since modification (e.g. 48h or 30d)")
@@ -31,6 +32,10 @@ func init() {
 }
 
 func runCacheStats(cmd *cobra.Command, _ []string) error {
+	config, err := readConfig(cmd, internal.InitConfig)
+	if err != nil {
+		return err
+	}
 	stats, err := store.NewFile(config.TranscriptsDir).CacheStats(cmd.Context(), config.CacheDir)
 	if err != nil {
 		return fmt.Errorf("reading local cache: %w", err)
@@ -68,6 +73,10 @@ func cacheAge(value string) (time.Duration, error) {
 func runCachePrune(cmd *cobra.Command, _ []string) error {
 	value, _ := cmd.Flags().GetString("older-than")
 	age, err := cacheAge(value)
+	if err != nil {
+		return err
+	}
+	config, err := readConfig(cmd, internal.InitConfig)
 	if err != nil {
 		return err
 	}

@@ -51,8 +51,19 @@ or by editing the config file at $XDG_CONFIG_HOME/tldw/config.toml.`,
 
   # Run quietly without progress bars or extra output
   tldw "https://youtu.be/tAP1eZYEuKA" --quiet`,
-	PreRunE: loadConfig,
-	Args:    arguments(cobra.ExactArgs(1)),
+	PreRunE: func(cmd *cobra.Command, args []string) error {
+		if err := loadConfig(cmd, args); err != nil {
+			return err
+		}
+		if err := internal.EnsureDefaultConfig(config.ConfigDir); err != nil {
+			return fmt.Errorf("ensuring default config: %w", err)
+		}
+		if err := internal.EnsureDefaultPrompt(config.ConfigDir); err != nil {
+			return fmt.Errorf("ensuring default prompt: %w", err)
+		}
+		return nil
+	},
+	Args: arguments(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ref, err := parseSummaryReference(args[0], cmd.Root().Commands())
 		if err != nil {
@@ -99,12 +110,6 @@ func loadCommandConfig(cmd *cobra.Command, initConfig func(string) (*internal.Co
 	}
 	if err := applyTranscriptionBackendFlag(cmd, config); err != nil {
 		return err
-	}
-	if err := internal.EnsureDefaultConfig(config.ConfigDir); err != nil {
-		return fmt.Errorf("ensuring default config: %w", err)
-	}
-	if err := internal.EnsureDefaultPrompt(config.ConfigDir); err != nil {
-		return fmt.Errorf("ensuring default prompt: %w", err)
 	}
 	return applyOutputFlags(cmd, config)
 }

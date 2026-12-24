@@ -123,8 +123,11 @@ If you need the audio again, tldw will download it again.
 
 ## Configuration
 
-Run `tldw paths` to find the config, data, and cache directories. Edit
-`config.toml` in the config directory to set defaults:
+Run `tldw paths` to find the config, data, and cache directories. The first
+summary command creates `config.toml` and `prompt.txt` in the config
+directory, preserving any files you already have. Other commands read
+existing settings without creating either file. To set defaults, create or
+edit `config.toml`:
 
 ```toml
 openai_api_key = "your-key"
