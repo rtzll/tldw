@@ -4,6 +4,7 @@ package tldw
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 )
@@ -27,6 +28,9 @@ const (
 
 // ErrTranscriptTimestampsUnavailable indicates that a transcript has no timing data.
 var ErrTranscriptTimestampsUnavailable = errors.New("timestamps are unavailable for this transcript")
+
+// ErrNoCaptionsInRange distinguishes a gap in timed captions from missing timing.
+var ErrNoCaptionsInRange = errors.New("no captions overlap the requested time range")
 
 // TranscriptSegment is a single timed transcript entry.
 type TranscriptSegment struct {
@@ -106,6 +110,51 @@ func (t *Transcript) PlainText() string {
 // HasTimestamps reports whether the transcript includes timestamped segments.
 func (t *Transcript) HasTimestamps() bool {
 	return t != nil && len(t.segments) > 0
+}
+
+// ValidateTranscriptRange lets callers reject invalid bounds before fetching captions.
+// Times are in seconds. A missing bound means the beginning or end of the video.
+func ValidateTranscriptRange(start, end *float64) error {
+	if start != nil && (*start < 0 || math.IsNaN(*start) || math.IsInf(*start, 0)) {
+		return errors.New("start_time must be a finite, non-negative number of seconds")
+	}
+	if end != nil && (*end <= 0 || math.IsNaN(*end) || math.IsInf(*end, 0)) {
+		return errors.New("end_time must be a finite, positive number of seconds")
+	}
+	if start != nil && end != nil && *start >= *end {
+		return errors.New("end_time must be greater than start_time")
+	}
+	return nil
+}
+
+// RenderRange keeps whole captions overlapping [start, end) at their original
+// timestamps. A cue without a duration is included by its start time alone.
+func (t *Transcript) RenderRange(format TranscriptRenderFormat, start, end *float64) (string, error) {
+	if start == nil && end == nil {
+		return t.Render(format)
+	}
+	if err := ValidateTranscriptRange(start, end); err != nil {
+		return "", err
+	}
+	if !t.HasTimestamps() {
+		return "", ErrTranscriptTimestampsUnavailable
+	}
+	var excerpt Transcript
+	for _, s := range t.segments {
+		if start != nil && s.Start < *start && s.End <= *start {
+			continue
+		}
+		if end != nil && s.Start >= *end {
+			continue
+		}
+		if strings.TrimSpace(s.Text) != "" {
+			excerpt.segments = append(excerpt.segments, s)
+		}
+	}
+	if len(excerpt.segments) == 0 {
+		return "", ErrNoCaptionsInRange
+	}
+	return excerpt.Render(format)
 }
 
 // Render renders the transcript in the requested format.

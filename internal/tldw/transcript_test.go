@@ -1,8 +1,59 @@
 package tldw
 
 import (
+	"errors"
+	"math"
 	"testing"
 )
+
+func TestTranscriptRenderRange(t *testing.T) {
+	tr := &Transcript{text: "full compatibility text", segments: []TranscriptSegment{
+		{Start: 0, End: 10, Text: "before"},
+		{Start: 9.5, End: 10.5, Text: "overlap"},
+		{Start: 10, Text: "point"},
+		{Start: 10.5, End: 11.5, Text: "during"},
+		{Start: 11, End: 12, Text: "after"},
+		{Start: 13, End: 14, Text: " "},
+	}}
+	for _, tc := range []struct {
+		name       string
+		start, end *float64
+		format     TranscriptRenderFormat
+		want       string
+		err        error
+	}{
+		{"chapter", new(10.0), new(11.0), TranscriptRenderFormatPlain, "overlap\npoint\nduring", nil},
+		{"absolute timestamps", new(10.0), new(11.0), TranscriptRenderFormatTimestamps, "[00:09] overlap\n[00:10] point\n[00:10] during", nil},
+		{"fractional", new(10.25), new(10.5), TranscriptRenderFormatPlain, "overlap", nil},
+		{"from beginning", nil, new(9.5), TranscriptRenderFormatPlain, "before", nil},
+		{"through end", new(11.5), nil, TranscriptRenderFormatPlain, "after", nil},
+		{"silence", new(12.0), new(15.0), TranscriptRenderFormatPlain, "", ErrNoCaptionsInRange},
+		{"past end", new(20.0), nil, TranscriptRenderFormatTimestamps, "", ErrNoCaptionsInRange},
+		{"full after excerpts", nil, nil, TranscriptRenderFormatPlain, "before\noverlap\npoint\nduring\nafter", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tr.RenderRange(tc.format, tc.start, tc.end)
+			if got != tc.want || !errors.Is(err, tc.err) {
+				t.Fatalf("got %q, %v; want %q, %v", got, err, tc.want, tc.err)
+			}
+		})
+	}
+	plain := &Transcript{text: "no timestamps"}
+	if got, err := plain.RenderRange(TranscriptRenderFormatPlain, new(0.0), nil); got != "" || !errors.Is(err, ErrTranscriptTimestampsUnavailable) {
+		t.Fatalf("untimed transcript: %q, %v", got, err)
+	}
+}
+
+func TestInvalidTranscriptRange(t *testing.T) {
+	for _, bounds := range [][2]*float64{
+		{new(-1.0), nil}, {nil, new(0.0)}, {nil, new(-1.0)}, {new(2.0), new(1.0)}, {new(1.0), new(1.0)},
+		{new(math.Inf(1)), nil}, {nil, new(math.Inf(1))}, {new(math.NaN()), nil}, {nil, new(math.NaN())},
+	} {
+		if err := ValidateTranscriptRange(bounds[0], bounds[1]); err == nil {
+			t.Errorf("accepted invalid bounds %v", bounds)
+		}
+	}
+}
 
 func TestTranscriptPlainText(t *testing.T) {
 	tests := []struct {
