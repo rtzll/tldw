@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 
 	"charm.land/glamour/v2"
@@ -20,6 +21,19 @@ var errConsentDeclined = errors.New("transcription declined")
 func isTerminal(stream any) bool {
 	f, ok := stream.(*os.File)
 	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+func canAnimate(output io.Writer) bool {
+	f, ok := output.(*os.File)
+	if !ok || os.Getenv("TERM") == "dumb" {
+		return false
+	}
+	if runtime.GOOS == "linux" {
+		// Keep the TIOCGWINSZ probe: TCGETS can also succeed on OSS audio devices.
+		_, _, err := term.GetSize(int(f.Fd()))
+		return err == nil
+	}
+	return isTerminal(f)
 }
 
 func canPrompt(input io.Reader, diagnostic io.Writer, nonInteractive bool) bool {

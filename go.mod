@@ -10,7 +10,6 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/felixge/httpsnoop v1.1.0
 	github.com/gofrs/flock v0.13.2
-	github.com/mattn/go-isatty v0.0.24
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/openai/openai-go/v3 v3.111.0
 	github.com/schollz/progressbar/v3 v3.19.1

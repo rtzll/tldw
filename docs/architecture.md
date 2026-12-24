@@ -11,6 +11,7 @@ main.go
 └── cmd/                    Cobra commands, terminal presentation, composition
     ├── build.go            Constructs production adapters and the engine
     ├── flags.go            Maps Cobra flags into runtime configuration
+    ├── summary.go          Summary progress and presentation
     └── mcp.go              Starts the MCP transport
 
 internal/
@@ -28,8 +29,7 @@ internal/
 ├── telemetry/              Trace provider, local span recorder and OTLP export
 ├── process/                External command execution and error reporting
 ├── config.go               XDG configuration used by CLI composition
-├── prompt.go               Filesystem-backed prompt template adapter
-└── progress.go             Terminal summary spinner
+└── prompt.go               Filesystem-backed prompt template adapter
 
 smoke/
 └── transcription_test.go   Opt-in real CLI + HTTP MCP transcription check

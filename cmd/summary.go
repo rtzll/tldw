@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/schollz/progressbar/v3"
 	"github.com/spf13/cobra"
 
 	"github.com/rtzll/tldw/internal"
@@ -11,28 +12,37 @@ import (
 )
 
 type summaryProgress struct {
-	bar        internal.Spinner
+	bar        *progressbar.ProgressBar
 	verbose    bool
 	diagnostic io.Writer
 }
 
 func newSummaryProgress(config *internal.Config, description string, diagnostic io.Writer) *summaryProgress {
-	bar := internal.Spinner(internal.NoOpSpinner{})
-	if !config.Quiet && !config.Verbose {
-		bar = internal.NewSpinner(description, diagnostic)
+	p := &summaryProgress{diagnostic: diagnostic, verbose: config.Verbose && !config.Quiet}
+	if !config.Quiet && !config.Verbose && canAnimate(diagnostic) {
+		p.bar = progressbar.NewOptions(-1,
+			progressbar.OptionSetDescription(description),
+			progressbar.OptionSetWriter(diagnostic),
+			progressbar.OptionSpinnerType(11),
+			progressbar.OptionSetWidth(30),
+			progressbar.OptionClearOnFinish(),
+		)
 	}
-	return &summaryProgress{bar: bar, diagnostic: diagnostic, verbose: config.Verbose && !config.Quiet}
+	return p
 }
 
 func (p *summaryProgress) update(description string) {
-	p.bar.Describe(description)
-	if p.verbose {
+	if p.bar != nil {
+		p.bar.Describe(description)
+	} else if p.verbose {
 		_, _ = fmt.Fprintf(p.diagnostic, "[Status] %s\n", description)
 	}
 }
 
 func (p *summaryProgress) finish() {
-	p.bar.Finish()
+	if p.bar != nil {
+		_ = p.bar.Finish()
+	}
 }
 
 func runSummary(cmd *cobra.Command, engine *tldw.Engine, config *internal.Config, ref tldw.ContentRef, allowPaidTranscription bool) error {
