@@ -299,7 +299,7 @@ func (app *Engine) resolveMetadata(ctx context.Context, ref ContentRef) (*VideoM
 
 func (app *Engine) resolveMetadataWithPolicy(ctx context.Context, ref ContentRef, refreshNegative bool) (*VideoMetadata, error) {
 	return withVideoWork(ctx, &app.metadataWork, ref.CacheKey(), func() (*VideoMetadata, error) {
-		if cached, ok := app.getCachedMetadata(ref.CacheKey()); ok {
+		if cached, ok := app.metadataCache.get(ref.CacheKey()); ok {
 			trace.SpanFromContext(ctx).AddEvent("metadata.memory_hit")
 			return app.useOrRefreshMetadata(ctx, ref, cached, refreshNegative)
 		}
@@ -311,7 +311,7 @@ func (app *Engine) resolveMetadataWithPolicy(ctx context.Context, ref ContentRef
 			trace.SpanFromContext(ctx).AddEvent("metadata.disk_hit")
 			resolved, refreshErr := app.useOrRefreshMetadata(ctx, ref, cached.clone(), refreshNegative)
 			if refreshErr == nil {
-				app.setCachedMetadata(ref.CacheKey(), resolved)
+				app.metadataCache.put(ref.CacheKey(), resolved)
 			}
 			return resolved, refreshErr
 		} else if !errors.Is(err, ErrStoreNotFound) && !errors.Is(err, ErrStoreStale) {
@@ -337,7 +337,7 @@ func (app *Engine) fetchMetadata(ctx context.Context, ref ContentRef) (*VideoMet
 		trace.SpanFromContext(ctx).AddEvent("metadata.cache_write_failed")
 		app.log.Printf("Warning: Failed to cache metadata: %v\n", err)
 	}
-	app.setCachedMetadata(ref.CacheKey(), metadata)
+	app.metadataCache.put(ref.CacheKey(), metadata)
 	return metadata, nil
 }
 

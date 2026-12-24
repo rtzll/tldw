@@ -142,6 +142,10 @@ fetch as the cause. [Concurrency regression test](../internal/ytdlp/tracing_test
 
 ## Persistence
 
+Each engine keeps the 256 most recently used video metadata snapshots in
+memory. Eviction leaves the metadata on disk and preserves first-seen dates
+for `tldw stats`. A cache hit returns a copy owned by the caller.
+
 The filesystem store owns all on-disk formats:
 
 - `<video-id>.captions.transcript.json` — captions with verified origin and optional timing

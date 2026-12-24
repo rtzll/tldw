@@ -110,7 +110,7 @@ func (app *Engine) playlistMetadata(ctx context.Context, ref ContentRef, number 
 		metadata, _ = app.resolveMetadata(ctx, ref)
 	} else {
 		// Avoid repeating a failed network lookup just for the title.
-		metadata, _ = app.getCachedMetadata(ref.CacheKey())
+		metadata, _ = app.metadataCache.get(ref.CacheKey())
 	}
 	if metadata == nil {
 		return &VideoMetadata{Title: fmt.Sprintf("Video %d", number), Channel: "Unknown", Description: "Metadata fetch failed"}

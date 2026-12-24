@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -35,8 +34,7 @@ type Engine struct {
 	promptManager  PromptBuilder
 	config         Config
 	log            LogSink
-	metadataCache  map[string]*VideoMetadata
-	metadataMu     sync.RWMutex
+	metadataCache  metadataLRU
 	transcriptWork workGates
 	hexWork        workGates
 	metadataWork   workGates
@@ -73,7 +71,6 @@ func NewEngine(config Config, dependencies Dependencies) (*Engine, error) {
 		promptManager: dependencies.Prompts,
 		config:        config,
 		log:           log,
-		metadataCache: make(map[string]*VideoMetadata),
 	}
 	if app.HexEnabled() {
 		app.hexDownloads = make(chan struct{}, 2)
@@ -83,24 +80,6 @@ func NewEngine(config Config, dependencies Dependencies) (*Engine, error) {
 }
 
 func (app *Engine) HexEnabled() bool { return app.hex != nil }
-
-// Cache entries are immutable once published. Each caller owns its returned value.
-func (app *Engine) getCachedMetadata(id string) (*VideoMetadata, bool) {
-	app.metadataMu.RLock()
-	metadata, ok := app.metadataCache[id]
-	app.metadataMu.RUnlock()
-	if !ok {
-		return nil, false
-	}
-	return metadata.clone(), true
-}
-
-func (app *Engine) setCachedMetadata(id string, metadata *VideoMetadata) {
-	snapshot := metadata.clone()
-	app.metadataMu.Lock()
-	defer app.metadataMu.Unlock()
-	app.metadataCache[id] = snapshot
-}
 
 const negativeMetadataTTL = 15 * time.Minute
 

@@ -7,13 +7,13 @@ import (
 )
 
 func BenchmarkMetadataCacheHit(b *testing.B) {
-	app := &Engine{metadataCache: make(map[string]*VideoMetadata)}
+	var cache metadataLRU
 	metadata := &VideoMetadata{Title: "Example", Channel: "Channel", CaptionLanguages: []string{"en", "de"},
 		CaptionTracks: make([]CaptionTrack, 30), Chapters: make([]VideoChapter, 12)}
-	app.setCachedMetadata("dQw4w9WgXcQ", metadata)
+	cache.put("dQw4w9WgXcQ", metadata)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, ok := app.getCachedMetadata("dQw4w9WgXcQ"); !ok {
+		if _, ok := cache.get("dQw4w9WgXcQ"); !ok {
 			b.Fatal("metadata cache miss")
 		}
 	}
