@@ -80,8 +80,8 @@ func TestCaptionErrorsPreserveCauseWithShortDeadline(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			_, err := yt.FetchCaptions(ctx, ref, &tldw.VideoMetadata{CaptionTracks: []tldw.CaptionTrack{{Language: "en", Direct: true}}}, 1)
-			var got *process.CommandError
-			if !errors.Is(err, tt.want) || !errors.As(err, &got) || got != commandErr {
+			got, ok := errors.AsType[*process.CommandError](err)
+			if !errors.Is(err, tt.want) || !ok || got != commandErr {
 				t.Fatalf("error chain lost: %v", err)
 			}
 			if calls != 1 {

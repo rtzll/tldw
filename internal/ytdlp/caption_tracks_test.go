@@ -169,8 +169,8 @@ func TestCaptionDownloadMissingExactTrackDoesNotBroaden(t *testing.T) {
 	track := tldw.CaptionTrack{Language: "en-orig", Automatic: true, Direct: true}
 	ref, _ := tldw.ParseVideoRef("dQw4w9WgXcQ")
 	_, err := yt.FetchCaptions(context.Background(), ref, &tldw.VideoMetadata{CaptionTracks: []tldw.CaptionTrack{track}}, 1)
-	var missing *tldw.CaptionTrackUnavailableError
-	if calls != 1 || !errors.As(err, &missing) || !errors.Is(err, tldw.ErrCaptionsUnavailable) || missing.Track != track {
+	missing, ok := errors.AsType[*tldw.CaptionTrackUnavailableError](err)
+	if calls != 1 || !ok || !errors.Is(err, tldw.ErrCaptionsUnavailable) || missing.Track != track {
 		t.Fatalf("calls %d, error %v", calls, err)
 	}
 }

@@ -89,8 +89,7 @@ func protocolErrorWithTraceID(err error, id trace.TraceID) error {
 		return err
 	}
 	// Preserve both the JSON-RPC code and structured data when adding context.
-	var wire *jsonrpc.Error
-	if errors.As(err, &wire) {
+	if wire, ok := errors.AsType[*jsonrpc.Error](err); ok {
 		withID := *wire
 		withID.Message = fmt.Sprintf("%s [trace_id=%s]", err.Error(), id)
 		return &withID

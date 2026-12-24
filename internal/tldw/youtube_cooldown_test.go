@@ -67,8 +67,8 @@ func TestYouTubeBackoffAndRecovery(t *testing.T) {
 			return &tldw.YouTubeRateLimitError{}
 		}
 		err := cooldown.Read(t.Context(), rateLimited)
-		var limited *tldw.YouTubeRateLimitError
-		if !errors.As(err, &limited) || calls != 2 || time.Since(start) < 10*time.Second || time.Since(start) > 11*time.Second {
+		limited, ok := errors.AsType[*tldw.YouTubeRateLimitError](err)
+		if !ok || calls != 2 || time.Since(start) < 10*time.Second || time.Since(start) > 11*time.Second {
 			t.Fatalf("first call: attempts=%d elapsed=%s err=%v", calls, time.Since(start), err)
 		}
 		for _, want := range []time.Duration{20 * time.Second, 40 * time.Second, 80 * time.Second, 2 * time.Minute, 2 * time.Minute} {
@@ -77,7 +77,8 @@ func TestYouTubeBackoffAndRecovery(t *testing.T) {
 			}
 			time.Sleep(limited.RetryAfter)
 			err = cooldown.Read(t.Context(), rateLimited)
-			if !errors.As(err, &limited) {
+			limited, ok = errors.AsType[*tldw.YouTubeRateLimitError](err)
+			if !ok {
 				t.Fatalf("repeated limit: %v", err)
 			}
 		}
@@ -88,7 +89,8 @@ func TestYouTubeBackoffAndRecovery(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		err = cooldown.Read(ctx, rateLimited)
-		if !errors.As(err, &limited) || limited.RetryAfter < 10*time.Second || limited.RetryAfter > 11*time.Second {
+		limited, ok = errors.AsType[*tldw.YouTubeRateLimitError](err)
+		if !ok || limited.RetryAfter < 10*time.Second || limited.RetryAfter > 11*time.Second {
 			t.Fatalf("backoff after recovery: %v", err)
 		}
 	})
@@ -114,8 +116,8 @@ func TestYouTubeWaitBudgetIncludesWaitingBeforeFirstFetch(t *testing.T) {
 			calls++
 			return &tldw.YouTubeRateLimitError{RetryAfter: 8 * time.Second}
 		})
-		var limited *tldw.YouTubeRateLimitError
-		if !errors.As(err, &limited) || limited.RetryAfter != 8*time.Second || calls != 1 || time.Since(start) != 15*time.Second {
+		limited, ok := errors.AsType[*tldw.YouTubeRateLimitError](err)
+		if !ok || limited.RetryAfter != 8*time.Second || calls != 1 || time.Since(start) != 15*time.Second {
 			t.Fatalf("calls=%d elapsed=%s error=%v", calls, time.Since(start), err)
 		}
 	})

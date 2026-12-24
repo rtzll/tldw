@@ -238,8 +238,8 @@ func mcpStructuredError(result *mcp.CallToolResult, output any) *mcp.CallToolRes
 // Return a tool error with structured guidance for clients that can retry.
 // The delay is shared across videos and includes any remaining partial second.
 func youtubeRetry(err error) (*mcp.CallToolResult, int) {
-	var limited *tldw.YouTubeRateLimitError
-	if !errors.As(err, &limited) {
+	limited, ok := errors.AsType[*tldw.YouTubeRateLimitError](err)
+	if !ok {
 		return nil, 0
 	}
 	seconds := max(1, int(math.Ceil(limited.RetryAfter.Seconds())))

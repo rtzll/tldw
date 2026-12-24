@@ -129,8 +129,7 @@ func (yt *Client) run(ctx context.Context, stage string, ref tldw.ContentRef, ar
 			status, _ := strconv.Atoi(match[1])
 			span.SetAttributes(attribute.Int("http.response.status_code", status))
 		}
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			span.SetAttributes(attribute.Int("process.exit.code", exit.ExitCode()))
 		}
 		span.SetStatus(codes.Error, reason)

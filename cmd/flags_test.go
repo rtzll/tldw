@@ -107,8 +107,7 @@ func TestApplyTranscriptionBackendFlag(t *testing.T) {
 			config := &internal.Config{TranscriptionBackend: tt.configBackend}
 			err := applyTranscriptionBackendFlag(cmd, config)
 			if tt.wantUsageErr {
-				var usage usageError
-				if !errors.As(err, &usage) {
+				if _, ok := errors.AsType[usageError](err); !ok {
 					t.Fatalf("applyTranscriptionBackendFlag() error = %T %v, want usageError", err, err)
 				}
 				return

@@ -42,20 +42,19 @@ func TestYouTubeCooldownAcrossProvidersAndCache(t *testing.T) {
 			return []byte("{}"), nil
 		})
 		_, err := client.FetchMetadata(t.Context(), youtube)
-		var limited *tldw.YouTubeRateLimitError
-		if !errors.As(err, &limited) || limited.RetryAfter != 5*time.Minute {
+		if limited, ok := errors.AsType[*tldw.YouTubeRateLimitError](err); !ok || limited.RetryAfter != 5*time.Minute {
 			t.Fatalf("metadata error = %v", err)
 		}
 		if _, err := client.FetchMetadata(t.Context(), x); err != nil {
 			t.Fatalf("X metadata during YouTube cooldown: %v", err)
 		}
 		_, err = client.FetchCaptions(t.Context(), x, metadata, 1)
-		if !errors.Is(err, tldw.ErrRateLimited) || errors.As(err, &limited) || calls != 3 {
+		if _, ok := errors.AsType[*tldw.YouTubeRateLimitError](err); !errors.Is(err, tldw.ErrRateLimited) || ok || calls != 3 {
 			t.Fatalf("X captions: calls=%d err=%v", calls, err)
 		}
 		time.Sleep(10 * time.Second)
 		_, err = client.FetchCaptions(t.Context(), youtube, metadata, 1)
-		if !errors.As(err, &limited) || limited.RetryAfter != 290*time.Second || calls != 3 {
+		if limited, ok := errors.AsType[*tldw.YouTubeRateLimitError](err); !ok || limited.RetryAfter != 290*time.Second || calls != 3 {
 			t.Fatalf("YouTube captions: calls=%d err=%v", calls, err)
 		}
 		path := filepath.Join(dir, youtube.ID()+".en-orig.srt")
@@ -153,15 +152,16 @@ func TestSignInChallengeCooldown(t *testing.T) {
 		for i, minutes := range []int{1, 2, 4, 5, 5} {
 			start := time.Now()
 			_, err := client.FetchMetadata(t.Context(), ref)
-			var limited *tldw.YouTubeRateLimitError
 			want := time.Duration(minutes) * time.Minute
-			if !errors.As(err, &limited) || limited.RetryAfter != want || calls != i+1 || time.Since(start) != 0 {
+			limited, ok := errors.AsType[*tldw.YouTubeRateLimitError](err)
+			if !ok || limited.RetryAfter != want || calls != i+1 || time.Since(start) != 0 {
 				t.Fatalf("step %d: calls=%d elapsed=%v err=%v", i, calls, time.Since(start), err)
 			}
 			const elapsed = 15 * time.Second
 			time.Sleep(elapsed)
 			_, err = client.FetchMetadata(t.Context(), ref)
-			if !errors.As(err, &limited) || limited.RetryAfter != want-elapsed || calls != i+1 {
+			limited, ok = errors.AsType[*tldw.YouTubeRateLimitError](err)
+			if !ok || limited.RetryAfter != want-elapsed || calls != i+1 {
 				t.Fatalf("deferred: calls=%d err=%v", calls, err)
 			}
 			time.Sleep(want - elapsed)
@@ -172,8 +172,7 @@ func TestSignInChallengeCooldown(t *testing.T) {
 		}
 		success = false
 		_, err := client.FetchMetadata(t.Context(), ref)
-		var limited *tldw.YouTubeRateLimitError
-		if !errors.As(err, &limited) || limited.RetryAfter != time.Minute {
+		if limited, ok := errors.AsType[*tldw.YouTubeRateLimitError](err); !ok || limited.RetryAfter != time.Minute {
 			t.Fatalf("new challenge after recovery: %v", err)
 		}
 	})
@@ -195,8 +194,7 @@ func TestSignInAloneAndExplicitRetryAfter(t *testing.T) {
 			return nil, errors.New("WARNING: Too Many Requests\nRetry-After: 42\nERROR: Sign in to confirm you're not a bot")
 		})
 		_, err := client.FetchMetadata(t.Context(), ref)
-		var limited *tldw.YouTubeRateLimitError
-		if !errors.As(err, &limited) || limited.RetryAfter != 42*time.Second {
+		if limited, ok := errors.AsType[*tldw.YouTubeRateLimitError](err); !ok || limited.RetryAfter != 42*time.Second {
 			t.Fatalf("explicit delay: %v", err)
 		}
 	})

@@ -80,8 +80,7 @@ func runPrompt(t *testing.T, c *exec.Cmd, pipedInput bool, respond func(int, *os
 		}
 	}
 	err = c.Wait()
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
+	if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
 		t.Fatal(err)
 	}
 	return stdout.String(), diag.String(), c.ProcessState.ExitCode(), prompts

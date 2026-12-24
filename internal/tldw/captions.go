@@ -31,8 +31,8 @@ func (e *paidFallbackError) Unwrap() error { return e.cause }
 // CanOfferPaidTranscription identifies confirmed absence from a completed
 // plain-text caption request. Operational failures cannot trigger a prompt.
 func CanOfferPaidTranscription(err error) bool {
-	var eligible *paidFallbackError
-	return errors.As(err, &eligible)
+	_, eligible := errors.AsType[*paidFallbackError](err)
+	return eligible
 }
 
 type fetchCaptionsFunc func(context.Context, ContentRef, *VideoMetadata, int) (*Transcript, error)
@@ -146,8 +146,8 @@ func (l *captionLookup) result(transcript *Transcript, err error, timed bool) (*
 }
 
 func excludingMissingTrack(metadata *VideoMetadata, err error) *VideoMetadata {
-	var missing *CaptionTrackUnavailableError
-	if !errors.As(err, &missing) {
+	missing, ok := errors.AsType[*CaptionTrackUnavailableError](err)
+	if !ok {
 		return metadata
 	}
 	// The exclusion is local to this retry. Other requests can reuse the

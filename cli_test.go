@@ -55,8 +55,7 @@ func runCLI(t *testing.T, c *exec.Cmd) (stdout, stderr string, code int) {
 	var out, diag bytes.Buffer
 	c.Stdout, c.Stderr = &out, &diag
 	err := c.Run()
-	var exited *exec.ExitError
-	if err != nil && !errors.As(err, &exited) {
+	if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
 		t.Fatal(err)
 	}
 	return out.String(), diag.String(), c.ProcessState.ExitCode()

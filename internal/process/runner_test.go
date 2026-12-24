@@ -21,8 +21,8 @@ func TestCommandRunnerReturnsInspectableCommandError(t *testing.T) {
 	runner := &processadapter.CommandRunner{}
 
 	_, err := runner.Run(context.Background(), os.Args[0], "-test.run=TestProcessHelper", "--", "fail")
-	var commandErr *processadapter.CommandError
-	if !errors.As(err, &commandErr) {
+	commandErr, ok := errors.AsType[*processadapter.CommandError](err)
+	if !ok {
 		t.Fatalf("Run() error = %T %v, want *CommandError", err, err)
 	}
 	if commandErr.Name != os.Args[0] || !strings.Contains(commandErr.Stderr, "deliberate failure") {
@@ -39,15 +39,13 @@ func TestCommandRunnerPreservesCancellationAndCommandFailure(t *testing.T) {
 	}()
 
 	_, err := (&processadapter.CommandRunner{}).Run(ctx, os.Args[0], "-test.run=TestProcessHelper", "--", "block")
-	var commandErr *processadapter.CommandError
-	if !errors.As(err, &commandErr) {
+	if _, ok := errors.AsType[*processadapter.CommandError](err); !ok {
 		t.Fatalf("Run() error = %T %v, want *CommandError", err, err)
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run() error = %v, want context.Canceled", err)
 	}
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
+	if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 		t.Fatalf("Run() error = %v, want preserved exec.ExitError", err)
 	}
 }
