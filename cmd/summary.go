@@ -49,7 +49,20 @@ func runSummary(cmd *cobra.Command, engine *tldw.Engine, config *internal.Config
 				return confirm(fmt.Sprintf("Video %s: '%s' has no captions. Use paid OpenAI transcription?", video.ID(), metadata.Title))
 			})
 		}
+		budget, _ := cmd.Flags().GetInt("playlist-token-budget")
+		limit, _ := cmd.Flags().GetInt("playlist-max-requests")
+		if err := request.SetLimits(budget, limit); err != nil {
+			return usageError{err}
+		}
+		if !config.Quiet {
+			request.OnSplit = func(parts int) {
+				cmd.PrintErrf("Summarizing %d sections before combining them with OpenAI (limit: %d summary requests total).\n", parts, limit)
+			}
+		}
 		return runPlaylistSummary(cmd, engine, config, ref, request)
+	}
+	if cmd.Flags().Changed("playlist-token-budget") || cmd.Flags().Changed("playlist-max-requests") {
+		return usageError{fmt.Errorf("playlist limits require a playlist URL or ID")}
 	}
 
 	summarize := func(policy tldw.TranscriptRequest, description string) (string, error) {

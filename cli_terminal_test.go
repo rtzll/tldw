@@ -206,6 +206,62 @@ func TestMissingKeyBlocksPaidDownloadButAllowsCachedTranscript(t *testing.T) {
 	}
 }
 
+func TestPlaylistRequestLimitAndSynthesis(t *testing.T) {
+	t.Parallel()
+	dir, downloader := t.TempDir(), fakeDownloader(t)
+	cache := store.NewFile(filepath.Join(dir, "data", "tldw", "transcripts"))
+	for _, id := range []string{"dQw4w9WgXcQ", "tAP1eZYEuKA"} {
+		captions, err := tldw.NewCaptionTranscript(id, tldw.CaptionTrack{Language: "en", Direct: true}, id+strings.Repeat(" word", 1600), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cache.SaveTranscript(captions); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || r.URL.Path != "/chat/completions" || !bytes.Contains(body, []byte("Custom:")) {
+			t.Errorf("unexpected summary request: %s %v", r.URL.Path, err)
+		}
+		reply := "part one"
+		switch calls.Add(1) {
+		case 1:
+			if !bytes.Contains(body, []byte("dQw4w9WgXcQ")) {
+				t.Error("missing first video")
+			}
+		case 2:
+			if !bytes.Contains(body, []byte("tAP1eZYEuKA")) {
+				t.Error("missing second video")
+			}
+			reply = "part two"
+		case 3:
+			if !bytes.Contains(body, []byte("part one")) || !bytes.Contains(body, []byte("part two")) {
+				t.Error("missing section summaries")
+			}
+			reply = "## Final"
+		default:
+			t.Error("unexpected extra request")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"`+reply+`"}}]}`)
+	}))
+	defer server.Close()
+	run := func(limit string) (string, string, int) {
+		cmd := cliCommand(t, dir, "PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq", "--non-interactive",
+			"--playlist-token-budget=2048", "--playlist-max-requests="+limit, "--prompt", "Custom: {{.Transcript}}")
+		cmd.Env = append(cmd.Env, "PATH="+downloader, "OPENAI_BASE_URL="+server.URL)
+		return runCLI(t, cmd)
+	}
+	if out, diag, code := run("1"); code != 1 || out != "" || !strings.Contains(diag, "request limit") || calls.Load() != 0 {
+		t.Fatalf("single call limit: code=%d stdout=%q stderr=%q calls=%d", code, out, diag, calls.Load())
+	}
+	if out, diag, code := run("3"); code != 0 || out != "## Final\n" || !strings.Contains(diag, "Summarizing 2 sections") || calls.Load() != 3 {
+		t.Fatalf("synthesis: code=%d stdout=%q stderr=%q calls=%d", code, out, diag, calls.Load())
+	}
+}
+
 func TestPlaylistWithCorruptCacheAndMissingCaptionsReportsFailure(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

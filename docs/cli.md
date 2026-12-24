@@ -60,6 +60,31 @@ Use a playlist URL to summarize the whole playlist. A video URL with a
 `list` parameter selects only that video. Transcript and metadata commands
 accept individual videos.
 
+### Control playlist costs
+
+A playlist that fits in one prompt uses one OpenAI summary request. Larger
+playlists can cost more: tldw summarizes sections in order, then combines
+the notes into one Markdown summary. It reports a split on stderr unless
+you pass `--quiet`.
+
+```bash
+# Stop before summarizing if the playlist needs more than one call
+tldw PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq --playlist-max-requests 1
+
+# Allow up to five calls, including the final summary
+tldw PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq --playlist-max-requests 5 --playlist-token-budget 64000
+```
+
+- `--playlist-token-budget` defaults to 96,000 estimated **input** tokens
+  per request (range 2,048–256,000), including your prompt template. The
+  local `o200k_base` estimate can differ from the model's count. Leave room
+  for the answer and message overhead when choosing a budget.
+- `--playlist-max-requests` defaults to 16 summary calls (range 1–256).
+  A split needs at least two section calls and one final call. If the next
+  round would exceed the limit, tldw stops before starting that round.
+  Earlier calls can still incur charges. This limit excludes SDK retries
+  and separately authorized audio transcription.
+
 ![A Markdown summary rendered in the terminal](../assets/cli-tldw-screenshot.png)
 
 ## Inspect video details and library stats

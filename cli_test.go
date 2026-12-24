@@ -79,6 +79,9 @@ func TestCLIErrors(t *testing.T) {
 		{[]string{"transcribe"}, 2, ""},
 		{[]string{"dQw4w9WgXcQ", "--timestamps"}, 2, ""},
 		{[]string{"PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq", "--timestamps"}, 2, ""},
+		{[]string{"PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq", "--playlist-token-budget=0"}, 2, ""},
+		{[]string{"PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq", "--playlist-max-requests=257"}, 2, ""},
+		{[]string{"dQw4w9WgXcQ", "--playlist-max-requests=1"}, 2, ""},
 		{[]string{"mcp", "--transport", "unknown"}, 2, ""},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {

@@ -69,6 +69,14 @@ The caller chooses one acquisition intent. Both timestamped intents can only
 fetch captions. A playlist that prompts for paid transcription starts each
 item with free captions and applies approval to that item alone.
 
+The [playlist planner](../internal/tldw/playlist_summary.go) checks the
+rendered prompt against an offline `o200k_base` token estimate. It prefers
+video boundaries and can split a long video at line, word or UTF-8 boundaries.
+It plans each round before sending requests, reserving a call for synthesis.
+If the ordered notes still exceed the budget, the planner repeats the process.
+Cancellation, a failed request, a lack of progress or the request cap stops
+the workflow. [Playlist limits](cli.md#control-playlist-costs)
+
 On a cache miss, `readCaptions` owns caption recovery. A missing track triggers
 a metadata refresh and one retry if captions remain available. A retryable
 download failure gets a second attempt after one second. If both attempts
@@ -173,7 +181,8 @@ original first-seen time across concurrent updates. [Filesystem store](../intern
 - `go test ./...` runs deterministic package and workflow tests.
 - `go test -race ./...` checks concurrent paths under the race detector.
 - `just bench` measures metadata cache hits, transcript rendering, playlist
-  formatting, disk usage scans and SRT parsing using local fixtures. Compare `ns/op`, `B/op`
+  formatting and token budgeting, disk usage scans and SRT parsing using local
+  fixtures. Compare `ns/op`, `B/op`
   and `allocs/op` on the same machine. No network calls or API key are needed.
 - `just fuzz` exercises reference and subtitle parsers with bounded fuzz runs.
 - `just lint` runs the repository lint gate.

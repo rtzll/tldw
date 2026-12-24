@@ -4,7 +4,8 @@
 Use it in the terminal or ask Claude or ChatGPT to find a specific moment.
 
 It works with YouTube videos and public X posts that contain one video.
-The CLI can also summarize an entire YouTube playlist.
+The CLI can also summarize an entire YouTube playlist. Large playlists may
+use [multiple OpenAI summary requests](docs/cli.md#control-playlist-costs).
 
 ## Try it in the terminal
 

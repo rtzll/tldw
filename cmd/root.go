@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/rtzll/tldw/internal"
+	"github.com/rtzll/tldw/internal/tldw"
 )
 
 var (
@@ -35,6 +36,9 @@ or by editing the config file at $XDG_CONFIG_HOME/tldw/config.toml.`,
   # Summarize a YouTube playlist
   tldw "https://www.youtube.com/playlist?list=PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq"
   tldw PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq
+
+  # Require the playlist to fit in one OpenAI summary request
+  tldw PLSE8ODhjZXjYDBpQnSymaectKjxCy6BYq --playlist-max-requests 1
 
   # Explicitly select the default summary model
   tldw "https://youtu.be/tAP1eZYEuKA" --model gpt-6-luna
@@ -124,6 +128,8 @@ func init() {
 	rootCmd.SetFlagErrorFunc(flagError)
 	addFallbackFlags(rootCmd)
 	addOpenAIFlags(rootCmd)
+	rootCmd.Flags().Int("playlist-token-budget", tldw.DefaultPlaylistTokenBudget, "Estimated input tokens per playlist summary request (2048–256000)")
+	rootCmd.Flags().Int("playlist-max-requests", tldw.DefaultPlaylistMaxRequests, "Maximum OpenAI summary calls per playlist (1–256; 1 disables splitting)")
 	rootCmd.PersistentFlags().Bool("non-interactive", false, "Disable interactive prompts")
 	rootCmd.PersistentFlags().BoolP("verbose", "v", false, "Enable verbose output for debugging")
 	rootCmd.PersistentFlags().BoolP("quiet", "q", false, "Suppress progress bars and non-essential output")
