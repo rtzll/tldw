@@ -10,6 +10,37 @@ import (
 )
 
 func (yt *Client) metadata(ctx context.Context, ref tldw.ContentRef) (*tldw.VideoMetadata, error) {
+	output, err := yt.extractMetadata(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	var raw extractedMetadata
+	if err := json.Unmarshal(output, &raw); err != nil {
+		if yt.verbose {
+			yt.log.Printf("Failed to parse metadata JSON: %v\n", err)
+		}
+		return nil, fmt.Errorf("parsing video metadata: %w", err)
+	}
+	if ref.IsX() {
+		if err := raw.validateXVideo(ref.ID()); err != nil {
+			return nil, err
+		}
+	}
+	metadata := raw.normalized()
+	if !ref.IsX() {
+		track, info := raw.prepareCaption(ref.ID(), metadata, output)
+		yt.prepared.replace(ref.ID(), track, info)
+	}
+	if yt.verbose && !yt.quiet {
+		yt.log.Printf("Metadata extraction completed\n")
+		yt.log.Printf("Title: %s\n", metadata.Title)
+		yt.log.Printf("Channel: %s\n", metadata.Channel)
+		yt.log.Printf("Duration: %.2f seconds\n", metadata.Duration)
+	}
+	return metadata, nil
+}
+
+func (yt *Client) extractMetadata(ctx context.Context, ref tldw.ContentRef) ([]byte, error) {
 	if yt.verbose && !yt.quiet {
 		yt.log.Printf("Extracting video metadata...\n")
 	}
@@ -39,38 +70,36 @@ func (yt *Client) metadata(ctx context.Context, ref tldw.ContentRef) (*tldw.Vide
 		return nil, fmt.Errorf("extracting video metadata: %w", err)
 	}
 
-	// Parse JSON once to populate metadata and caption availability
-	var raw struct {
-		tldw.VideoMetadata
-		ID                string             `json:"id"`
-		Type              string             `json:"_type"`
-		LiveStatus        string             `json:"live_status"`
-		DisplayID         string             `json:"display_id"`
-		Formats           []struct{}         `json:"formats"`
-		Uploader          string             `json:"uploader"`
-		UploaderURL       string             `json:"uploader_url"`
-		Creator           string             `json:"creator"`
-		Creators          metadataStringList `json:"creators"`
-		UploadDate        string             `json:"upload_date"`
-		Subtitles         map[string]any     `json:"subtitles"`
-		AutomaticCaptions map[string]any     `json:"automatic_captions"`
-	}
-	if err := json.Unmarshal(output, &raw); err != nil {
-		if yt.verbose {
-			yt.log.Printf("Failed to parse metadata JSON: %v\n", err)
-		}
-		return nil, fmt.Errorf("parsing video metadata: %w", err)
-	}
+	return output, nil
+}
 
-	if ref.IsX() {
-		if raw.Type == "playlist" || raw.Type == "multi_video" {
-			return nil, tldw.ErrXMultipleMedia
-		}
-		if raw.DisplayID != ref.ID() || len(raw.Formats) == 0 {
-			return nil, tldw.ErrXNoVideo
-		}
-	}
+type extractedMetadata struct {
+	tldw.VideoMetadata
+	ID                string             `json:"id"`
+	Type              string             `json:"_type"`
+	LiveStatus        string             `json:"live_status"`
+	DisplayID         string             `json:"display_id"`
+	Formats           []struct{}         `json:"formats"`
+	Uploader          string             `json:"uploader"`
+	UploaderURL       string             `json:"uploader_url"`
+	Creator           string             `json:"creator"`
+	Creators          metadataStringList `json:"creators"`
+	UploadDate        string             `json:"upload_date"`
+	Subtitles         map[string]any     `json:"subtitles"`
+	AutomaticCaptions map[string]any     `json:"automatic_captions"`
+}
 
+func (raw *extractedMetadata) validateXVideo(id string) error {
+	if raw.Type == "playlist" || raw.Type == "multi_video" {
+		return tldw.ErrXMultipleMedia
+	}
+	if raw.DisplayID != id || len(raw.Formats) == 0 {
+		return tldw.ErrXNoVideo
+	}
+	return nil
+}
+
+func (raw *extractedMetadata) normalized() *tldw.VideoMetadata {
 	languages := extractCaptionLanguages(raw.Subtitles, raw.AutomaticCaptions)
 	metadata := raw.VideoMetadata
 	metadata.HasCaptions = len(languages) > 0
@@ -81,28 +110,27 @@ func (yt *Client) metadata(ctx context.Context, ref tldw.ContentRef) (*tldw.Vide
 	metadata.ChannelURL = bestMetadataChannelURL(metadata.ChannelURL, raw.UploaderURL)
 	metadata.PublishedAt = bestMetadataPublishedAt(metadata.PublishedAt, raw.UploadDate)
 
-	if !ref.IsX() {
-		track, ok := selectCaptionTrack(metadata.CaptionTracks, metadata.Language)
-		var info []byte
-		if ok && raw.ID == ref.ID() && (raw.Type == "video" || raw.Type == "") &&
-			(raw.LiveStatus == "not_live" || raw.LiveStatus == "was_live" || raw.LiveStatus == "") {
-			formats := raw.Subtitles[track.Language]
-			if track.Automatic {
-				formats = raw.AutomaticCaptions[track.Language]
-			}
-			info = captionInfoJSON(output, track, formats)
-		}
-		yt.prepared.replace(ref.ID(), track, info)
-	}
+	return &metadata
+}
 
-	if yt.verbose && !yt.quiet {
-		yt.log.Printf("Metadata extraction completed\n")
-		yt.log.Printf("Title: %s\n", metadata.Title)
-		yt.log.Printf("Channel: %s\n", metadata.Channel)
-		yt.log.Printf("Duration: %.2f seconds\n", metadata.Duration)
+func (raw *extractedMetadata) prepareCaption(id string, metadata *tldw.VideoMetadata, output []byte) (directTrack, []byte) {
+	if raw.ID != id || (raw.Type != "video" && raw.Type != "") {
+		return directTrack{}, nil
 	}
-
-	return &metadata, nil
+	switch raw.LiveStatus {
+	case "not_live", "was_live", "":
+	default:
+		return directTrack{}, nil
+	}
+	track, ok := selectCaptionTrack(metadata.CaptionTracks, metadata.Language)
+	if !ok {
+		return directTrack{}, nil
+	}
+	formats := raw.Subtitles[track.Language]
+	if track.Automatic {
+		formats = raw.AutomaticCaptions[track.Language]
+	}
+	return track, captionInfoJSON(output, track, formats)
 }
 
 type metadataStringList []string
